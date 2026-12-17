@@ -1,0 +1,44 @@
+package com.localcall.core.call
+
+import com.localcall.core.common.CallThread
+import com.localcall.core.common.Config
+import kotlinx.coroutines.Job
+
+/**
+ * The waits of a call. Each wait has a limit, so a call can never hang in one state.
+ *
+ * A timer is cancelled when its state is left. A timer that is forgotten would fire
+ * into a later call.
+ */
+internal class CallTimers(private val callThread: CallThread) {
+
+    private var ring: Job? = null
+    private var connect: Job? = null
+
+    /** How long the call may ring. [extraMs] lets one side wait a little longer than the other. */
+    fun startRing(extraMs: Long = 0, onTimeout: () -> Unit) {
+        cancelRing()
+        ring = callThread.postDelayed(Config.RING_TIMEOUT_MS + extraMs, onTimeout)
+    }
+
+    fun cancelRing() {
+        ring?.cancel()
+        ring = null
+    }
+
+    /** How long the media path may take to connect after the call was answered. */
+    fun startConnect(onTimeout: () -> Unit) {
+        cancelConnect()
+        connect = callThread.postDelayed(Config.ICE_CONNECT_TIMEOUT_MS, onTimeout)
+    }
+
+    fun cancelConnect() {
+        connect?.cancel()
+        connect = null
+    }
+
+    fun cancelAll() {
+        cancelRing()
+        cancelConnect()
+    }
+}
