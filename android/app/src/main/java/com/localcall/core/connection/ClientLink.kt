@@ -19,6 +19,8 @@ interface ClientLinkEvents {
     fun onFailed(code: ErrorCode)
 
     fun onCallMessage(message: SignalingMessage.CallMessage)
+
+    fun onChatMessage(message: SignalingMessage.ChatSignal)
 }
 
 /**
@@ -63,6 +65,8 @@ internal class ClientLink(
         }
 
         override fun onCallMessage(message: SignalingMessage.CallMessage) = events.onCallMessage(message)
+
+        override fun onChatMessage(message: SignalingMessage.ChatSignal) = events.onChatMessage(message)
     }
 
     fun start() {

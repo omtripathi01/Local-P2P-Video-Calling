@@ -20,6 +20,9 @@ interface ClientSessionEvents {
 
     /** A call message from the Host. */
     fun onCallMessage(message: SignalingMessage.CallMessage)
+
+    /** A chat message from the Host. */
+    fun onChatMessage(message: SignalingMessage.ChatSignal)
 }
 
 /**
@@ -104,14 +107,18 @@ internal class ClientSession(
             }
             is SignalingMessage.JoinReject -> fail(message.reason.toErrorCode())
             SignalingMessage.Leave -> fail(ErrorCode.HOST_CLOSED)
-            is SignalingMessage.CallMessage -> {
-                if (joined) {
-                    events.onCallMessage(message)
-                } else {
-                    logger.warn("Ignored a call message that arrived before the join was confirmed")
-                }
-            }
+            is SignalingMessage.CallMessage -> ifJoined { events.onCallMessage(message) }
+            is SignalingMessage.ChatSignal -> ifJoined { events.onChatMessage(message) }
             is SignalingMessage.Join -> logger.warn("Ignored a message that only a Client may send")
+        }
+    }
+
+    /** Call and chat messages count only while this phone is in the room. */
+    private fun ifJoined(deliver: () -> Unit) {
+        if (joined) {
+            deliver()
+        } else {
+            logger.warn("Ignored a message that arrived before the join was confirmed")
         }
     }
 

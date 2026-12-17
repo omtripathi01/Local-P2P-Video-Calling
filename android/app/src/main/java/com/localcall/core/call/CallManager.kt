@@ -19,7 +19,8 @@ import java.util.UUID
  *
  * It coordinates and delegates: [CallNegotiation] exchanges the descriptions,
  * [CallRecovery] keeps a call through a loss, [LocalMediaControls] holds this phone's
- * microphone and camera, [CallTimers] holds the timeouts.
+ * microphone and camera, [CallTimers] holds the timeouts, [CallReactions] passes the
+ * emoji reactions.
  *
  * The Client is always the caller: it rings, and after the Host answers it creates the
  * offer. With fixed roles the two phones can never both make an offer at once.
@@ -39,6 +40,7 @@ class CallManager(dependencies: CallDependencies) {
     private var media: MediaSession? = null
 
     private val controls = LocalMediaControls(store, channel) { media }
+    private val reactions = CallReactions(channel, logger)
 
     private val recoveryHost = object : CallRecoveryHost {
         override val media: MediaSession?
@@ -67,6 +69,10 @@ class CallManager(dependencies: CallDependencies) {
     fun addListener(listener: CallListener) = store.addListener(listener)
 
     fun removeListener(listener: CallListener) = store.removeListener(listener)
+
+    fun addReactionListener(listener: ReactionListener) = reactions.addListener(listener)
+
+    fun removeReactionListener(listener: ReactionListener) = reactions.removeListener(listener)
 
     /** Client: rings the Host. */
     fun startCall() {
@@ -146,6 +152,13 @@ class CallManager(dependencies: CallDependencies) {
         controls.switchCamera()
     }
 
+    /** Either side: shows an emoji on both screens for a moment. Only while the call is active. */
+    fun sendReaction(emoji: String) {
+        callThread.checkOnThread()
+        requireStatus(CallStatus.ACTIVE)
+        snapshot.callId?.let { reactions.send(it, emoji) }
+    }
+
     /**
      * The app went to the background or came back. In the background the camera is
      * closed and the call goes on with sound only.
@@ -189,6 +202,7 @@ class CallManager(dependencies: CallDependencies) {
                 it.copy(remoteMicrophoneEnabled = message.microphoneEnabled, remoteCameraEnabled = message.cameraEnabled)
             }
             is SignalingMessage.NegotiationMessage -> media?.let { negotiation.onRemote(message, it) }
+            is SignalingMessage.Reaction -> reactions.onRemote(message.emoji)
             is SignalingMessage.CallRequest -> Unit
         }
     }

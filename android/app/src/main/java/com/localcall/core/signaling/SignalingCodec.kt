@@ -29,6 +29,7 @@ class SignalingCodec {
             }
             SignalingMessage.Leave -> TYPE_LEAVE
             is SignalingMessage.CallMessage -> encodeCallPayload(message, payload)
+            is SignalingMessage.ChatSignal -> encodeChatPayload(message, payload)
         }
         val callId = (message as? SignalingMessage.CallMessage)?.callId
         return JSONObject()
@@ -68,6 +69,23 @@ class SignalingCodec {
                 TYPE_MEDIA_STATE
             }
             is SignalingMessage.CallEnd -> TYPE_CALL_END
+            is SignalingMessage.Reaction -> {
+                payload.put(KEY_EMOJI, message.emoji)
+                TYPE_REACTION
+            }
+        }
+
+    /** Fills [payload] and returns the message type. */
+    private fun encodeChatPayload(message: SignalingMessage.ChatSignal, payload: JSONObject): String =
+        when (message) {
+            is SignalingMessage.ChatText -> {
+                payload.put(KEY_ID, message.id).put(KEY_TEXT, message.text).put(KEY_SENT_AT, message.sentAt)
+                TYPE_CHAT_MESSAGE
+            }
+            is SignalingMessage.ChatAck -> {
+                payload.put(KEY_ID, message.id)
+                TYPE_CHAT_ACK
+            }
         }
 
     /** Never throws: text from the network is untrusted. */
@@ -92,6 +110,8 @@ class SignalingCodec {
             TYPE_JOIN_ACK -> decoded(SignalingMessage.JoinAck(payload.optBoolean(KEY_RESUMED, false)))
             TYPE_JOIN_REJECT -> decodeReason<JoinRejectReason>(payload) { SignalingMessage.JoinReject(it) }
             TYPE_LEAVE -> decoded(SignalingMessage.Leave)
+            TYPE_CHAT_MESSAGE -> decodeChatText(payload)
+            TYPE_CHAT_ACK -> decodeChatAck(payload)
             // Every call message must name its call. A missing ID throws and is reported as invalid.
             else -> decodeCallBody(type, envelope.getString(KEY_CALL_ID), payload)
         }
@@ -121,8 +141,39 @@ class SignalingCodec {
                 ),
             )
             TYPE_CALL_END -> decoded(SignalingMessage.CallEnd(callId))
+            TYPE_REACTION -> decodeReaction(callId, payload)
             else -> DecodeResult.Invalid("Unknown message type: $type")
         }
+
+    /** A reaction is one of a fixed set of emojis, so the screen never shows arbitrary text. */
+    private fun decodeReaction(callId: String, payload: JSONObject): DecodeResult {
+        val emoji = payload.getString(KEY_EMOJI)
+        if (emoji !in Config.REACTION_EMOJIS) {
+            return DecodeResult.Invalid("Unknown reaction")
+        }
+        return decoded(SignalingMessage.Reaction(callId, emoji))
+    }
+
+    private fun decodeChatText(payload: JSONObject): DecodeResult {
+        val id = payload.getString(KEY_ID)
+        val text = payload.getString(KEY_TEXT)
+        return when {
+            !isUsableChatId(id) -> DecodeResult.Invalid("Chat message with an empty or too long ID")
+            text.isBlank() -> DecodeResult.Invalid("Chat message without text")
+            text.length > Config.CHAT_MAX_LENGTH -> DecodeResult.Invalid("Chat message that is too long")
+            else -> decoded(SignalingMessage.ChatText(id, text, payload.getLong(KEY_SENT_AT)))
+        }
+    }
+
+    private fun decodeChatAck(payload: JSONObject): DecodeResult {
+        val id = payload.getString(KEY_ID)
+        if (!isUsableChatId(id)) {
+            return DecodeResult.Invalid("Chat confirmation with an empty or too long ID")
+        }
+        return decoded(SignalingMessage.ChatAck(id))
+    }
+
+    private fun isUsableChatId(id: String): Boolean = id.isNotEmpty() && id.length <= Config.CHAT_MAX_ID_LENGTH
 
     /** Reads the "reason" field as a value of the enum [T]. */
     private inline fun <reified T : Enum<T>> decodeReason(
@@ -152,6 +203,10 @@ class SignalingCodec {
         const val KEY_CANDIDATE = "candidate"
         const val KEY_MICROPHONE_ENABLED = "microphoneEnabled"
         const val KEY_CAMERA_ENABLED = "cameraEnabled"
+        const val KEY_EMOJI = "emoji"
+        const val KEY_ID = "id"
+        const val KEY_TEXT = "text"
+        const val KEY_SENT_AT = "sentAt"
 
         const val TYPE_JOIN = "join"
         const val TYPE_JOIN_ACK = "join_ack"
@@ -165,5 +220,8 @@ class SignalingCodec {
         const val TYPE_ICE_CANDIDATE = "ice_candidate"
         const val TYPE_MEDIA_STATE = "media_state"
         const val TYPE_CALL_END = "call_end"
+        const val TYPE_REACTION = "reaction"
+        const val TYPE_CHAT_MESSAGE = "chat_message"
+        const val TYPE_CHAT_ACK = "chat_ack"
     }
 }

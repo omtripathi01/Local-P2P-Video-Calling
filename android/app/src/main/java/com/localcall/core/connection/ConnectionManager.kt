@@ -16,8 +16,8 @@ import com.localcall.core.signaling.SignalingMessage
  * and throw [AppError] when they are refused. Everything that happens later is
  * published as a new [ConnectionSnapshot].
  *
- * To the call layer it is a [PeerChannel]: a way to exchange call messages with the
- * other phone, whichever role this phone has.
+ * To the call layer and the chat layer it is a [PeerChannel]: a way to exchange
+ * messages with the other phone, whichever role this phone has.
  *
  * Every method must be called on the call thread.
  */
@@ -36,6 +36,7 @@ class ConnectionManager(
     private var hostSession: HostSession? = null
     private var clientLink: ClientLink? = null
     private var callMessageHandler: CallMessageHandler? = null
+    private var chatMessageHandler: ChatMessageHandler? = null
 
     override val snapshot: ConnectionSnapshot
         get() = store.snapshot
@@ -44,13 +45,16 @@ class ConnectionManager(
 
     override fun removeListener(listener: ConnectionListener) = store.removeListener(listener)
 
-    override fun send(message: SignalingMessage.CallMessage): Boolean {
-        callThread.checkOnThread()
-        return hostSession?.send(message) ?: clientLink?.send(message) ?: false
-    }
+    override fun send(message: SignalingMessage.CallMessage): Boolean = sendToPeer(message)
+
+    override fun send(message: SignalingMessage.ChatSignal): Boolean = sendToPeer(message)
 
     override fun setCallMessageHandler(handler: CallMessageHandler?) {
         callMessageHandler = handler
+    }
+
+    override fun setChatMessageHandler(handler: ChatMessageHandler?) {
+        chatMessageHandler = handler
     }
 
     fun startHost() {
@@ -134,6 +138,12 @@ class ConnectionManager(
         }
     }
 
+    /** Whichever session is running delivers the message. With none, nothing is sent. */
+    private fun sendToPeer(message: SignalingMessage): Boolean {
+        callThread.checkOnThread()
+        return hostSession?.send(message) ?: clientLink?.send(message) ?: false
+    }
+
     private fun reset() {
         releaseSessions()
         store.update { ConnectionSnapshot.INITIAL }
@@ -180,6 +190,10 @@ class ConnectionManager(
         override fun onCallMessage(message: SignalingMessage.CallMessage) {
             callMessageHandler?.invoke(message)
         }
+
+        override fun onChatMessage(message: SignalingMessage.ChatSignal) {
+            chatMessageHandler?.invoke(message)
+        }
     }
 
     private val clientEvents = object : ClientLinkEvents {
@@ -197,6 +211,10 @@ class ConnectionManager(
 
         override fun onCallMessage(message: SignalingMessage.CallMessage) {
             callMessageHandler?.invoke(message)
+        }
+
+        override fun onChatMessage(message: SignalingMessage.ChatSignal) {
+            chatMessageHandler?.invoke(message)
         }
     }
 }

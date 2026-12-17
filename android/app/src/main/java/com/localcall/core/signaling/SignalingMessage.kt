@@ -68,6 +68,25 @@ sealed interface SignalingMessage {
 
     /** Either side: hangs up, or gives up while the call rings. */
     data class CallEnd(override val callId: String) : CallMessage
+
+    /** Either side: an emoji that both phones show for a moment during the call. */
+    data class Reaction(override val callId: String, val emoji: String) : CallMessage
+
+    /**
+     * Messages of the text chat. They belong to the room and not to a call, so they
+     * carry no call ID. The connection layer does not read them: it passes them to the
+     * chat layer.
+     */
+    sealed interface ChatSignal : SignalingMessage
+
+    /**
+     * Either side: one chat message. [id] is made by the sender and names the message on
+     * both phones. [sentAt] is the sender's clock, in milliseconds since 1970.
+     */
+    data class ChatText(val id: String, val text: String, val sentAt: Long) : ChatSignal
+
+    /** Either side: the chat message with this [id] arrived. */
+    data class ChatAck(val id: String) : ChatSignal
 }
 
 enum class JoinRejectReason {
@@ -88,6 +107,6 @@ sealed interface DecodeResult {
     /** The sender speaks another version of the protocol. */
     data class VersionMismatch(val version: Int) : DecodeResult
 
-    /** Not valid JSON, an unknown type, or a missing field. */
+    /** Not valid JSON, an unknown type, a missing field, or a value outside its limits. */
     data class Invalid(val reason: String) : DecodeResult
 }

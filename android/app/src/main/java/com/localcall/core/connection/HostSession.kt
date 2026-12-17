@@ -26,6 +26,9 @@ interface HostSessionEvents {
 
     /** A call message from the Client that is in the room. */
     fun onCallMessage(message: SignalingMessage.CallMessage)
+
+    /** A chat message from the Client that is in the room. */
+    fun onChatMessage(message: SignalingMessage.ChatSignal)
 }
 
 /**
@@ -118,17 +121,20 @@ internal class HostSession(
                 handleGone(client, onPurpose = true)
                 client.close()
             }
-            is SignalingMessage.CallMessage -> {
-                // Only the phone that is in the room may take part in a call.
-                if (member?.peer === client) {
-                    events.onCallMessage(message)
-                } else {
-                    logger.warn("Ignored a call message from a socket that is not in the room")
-                }
-            }
+            is SignalingMessage.CallMessage -> ifInRoom(client) { events.onCallMessage(message) }
+            is SignalingMessage.ChatSignal -> ifInRoom(client) { events.onChatMessage(message) }
             is SignalingMessage.JoinAck,
             is SignalingMessage.JoinReject,
             -> logger.warn("Ignored a message that only the Host may send")
+        }
+    }
+
+    /** Only the phone that is in the room may take part in a call or in the chat. */
+    private fun ifInRoom(client: SignalingPeer, deliver: () -> Unit) {
+        if (member?.peer === client) {
+            deliver()
+        } else {
+            logger.warn("Ignored a message from a socket that is not in the room")
         }
     }
 

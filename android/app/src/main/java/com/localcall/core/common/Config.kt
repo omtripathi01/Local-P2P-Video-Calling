@@ -57,4 +57,30 @@ object Config {
     /** A found service is asked for its address this many times before it is left out. */
     const val NSD_RESOLVE_ATTEMPTS = 3
     const val NSD_RESOLVE_RETRY_DELAY_MS = 500L
+
+    /** The longest chat message, in characters. A longer one is refused on both phones. */
+    const val CHAT_MAX_LENGTH = 1_000
+
+    /** How many chat messages are kept. With more, the oldest are dropped. */
+    const val CHAT_MAX_MESSAGES = 200
+
+    /** The longest ID a chat message may carry. The app itself uses a UUID: 36 characters. */
+    const val CHAT_MAX_ID_LENGTH = 64
+
+    /**
+     * The emojis that may be sent during a call: thumbs up, red heart, tears of joy,
+     * open mouth, clapping hands, party popper. Anything else is refused on both
+     * phones. The picker in `src/features/call` shows the same six: keep both in step.
+     */
+    val REACTION_EMOJIS: Set<String> = setOf(
+        "\uD83D\uDC4D",
+        "\u2764\uFE0F",
+        "\uD83D\uDE02",
+        "\uD83D\uDE2E",
+        "\uD83D\uDC4F",
+        "\uD83C\uDF89",
+    )
+
+    /** A second reaction sooner than this after the last one is dropped. */
+    const val REACTION_MIN_INTERVAL_MS = 300L
 }

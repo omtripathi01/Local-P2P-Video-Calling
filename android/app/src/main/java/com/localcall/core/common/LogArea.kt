@@ -5,6 +5,7 @@ enum class LogArea(val label: String) {
     APP("App"),
     BRIDGE("Bridge"),
     CALL("Call"),
+    CHAT("Chat"),
     CONNECTION("Connection"),
     SIGNALING("Signaling"),
     DISCOVERY("Discovery"),
