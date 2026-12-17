@@ -125,7 +125,7 @@ sequenceDiagram
 - **The UI does not flip its own icon.** It waits for the state from Kotlin. If the mute failed, the icon does not lie.
 - **Snapshots, not deltas.** Every event carries the full current state. JavaScript replaces its copy. A missed event is corrected by the next one.
 - **Revision numbers.** Kotlin numbers every snapshot. A store ignores a snapshot that is older than the one it holds, so the order of arrival does not matter.
-- **Re-sync.** The bridge offers `getSnapshot()`. JavaScript calls it once on startup, after it has subscribed to events. After a JavaScript reload the UI shows the real state, even during a call.
+- **Re-sync.** The bridge offers a snapshot method per state (`getConnectionSnapshot()` for the connection). JavaScript calls it once on startup, after it has subscribed to events. After a JavaScript reload the UI shows the real state, even during a call.
 - **What a command's promise means.** It resolves when Kotlin has accepted the command, not when the work is finished. Progress is read from state. A refused command rejects with a typed error code.
 - **Navigation follows state.** The root navigator reads the call state and decides which screens exist. There is no imperative navigation for calls.
 
@@ -151,22 +151,22 @@ React Native's New Architecture offers two kinds of connection, and we use both.
 | `RTCVideoView` | Fabric Native Component | A native view that draws the local or remote video. |
 
 - We write one TypeScript spec file for each. Codegen reads the spec and produces a Kotlin base class that our Kotlin class must implement. If the two sides disagree, the build fails.
-- The bridge contains no decisions. It checks arguments, forwards the call to `CallManager` and converts Kotlin objects to JavaScript objects.
+- The bridge contains no decisions. It posts each command to the core's call thread, settles the promise, and converts Kotlin objects to JavaScript objects. A promise resolves when the core has accepted the command; progress and later failures arrive as snapshots.
 - **Why video needs a native view.** A video frame is megabytes of pixels, thirty times a second. It cannot be sent to JavaScript. Frames are drawn natively onto a surface. JavaScript only decides where the view sits and which stream it shows (`local` or `remote`).
 
-Planned command surface. The spec file in `src/native/specs/` becomes the source of truth when M1 lands, and this table is then updated from it.
+Command surface. The spec file `src/native/specs/NativeP2PCall.ts` is the source of truth. The Host and Client rows exist today; the Call and Media rows are added to the spec with their milestones.
 
 | Group | Commands |
 |---|---|
 | Host | `startLocalServer()`, `stopLocalServer()` |
-| Client | `connectToHost(ip, port, roomId)`, a disconnect command, and commands to start and stop discovery (names are fixed with the spec) |
+| Client | `connectToHost(ip, port, roomId)`, `disconnectFromHost()`. Commands to start and stop discovery are added with milestone M6. |
 | Call | `startVideoCall()`, `acceptCall()`, `rejectCall()`, `endCall()` |
 | Media | `toggleMicrophone()`, `toggleCamera()`, `switchCamera()` |
-| Sync | `getSnapshot()` |
+| Sync | `getConnectionSnapshot()`. A matching call snapshot method is added with the call in milestone M2. |
 
 Events: connection snapshot changed, call snapshot changed, discovered hosts changed.
 
-JavaScript receives events through one file, `src/native/eventBridge.ts`. Whether they are declared as typed events in the module spec or sent through React Native's device event emitter is confirmed in M1. The rest of the app does not depend on that choice.
+Events are declared in the module spec as typed events (`CodegenTypes.EventEmitter<Payload>`), so the event name and the payload shape are checked by the compiler on both sides. JavaScript receives them through one file, `src/native/eventBridge.ts`.
 
 ## 7. Signaling
 

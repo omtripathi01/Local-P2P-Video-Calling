@@ -19,18 +19,25 @@ Contents:
 The signaling link has its own state machine: `IDLE`, `STARTING`, `LISTENING`, `CONNECTING`, `CONNECTED`, `RECONNECTING`, `FAILED`. The current state is always visible on the connection screens. The full table is in [Architecture](ARCHITECTURE.md#9-state-machines).
 
 - **Host.** Starting the server moves `IDLE` to `STARTING` and then `LISTENING`. If the port is busy or there is no network, the state becomes `FAILED` with a reason. Stopping the server returns to `IDLE` from any state.
-- **Client.** Connecting opens the socket and sends `join`. A `join_ack` moves the state to `CONNECTED`. A refusal or a used-up retry budget moves it to `FAILED` with a reason.
+- **Client.** Connecting opens the socket and sends `join`. A `join_ack` moves the state to `CONNECTED`. A refusal, an unreachable Host or a missing answer moves it to `FAILED` with a reason. Automatic retries are added in M4.
 - **Keep-alive.** WebSocket ping and pong frames run on the open socket. A missing pong marks the link as dead, because a TCP connection does not notice a Wi-Fi drop by itself.
 
 | Case | Handling |
 |---|---|
 | Wrong room ID | `join_reject (ROOM_NOT_FOUND)`. The Client goes to `FAILED` with that reason. No retry. |
 | A second Client tries to join | `join_reject (ROOM_FULL)`. |
-| Wrong IP, or the Host's server is not running | Connect timeout, backoff retries, then `FAILED`. |
+| Wrong IP, or the Host's server is not running | `FAILED` with `E_CONNECT_FAILED`, or `E_CONNECT_TIMEOUT` after 5 seconds. The form stays filled in, so the user can correct it and try again. |
+| The Host accepts the socket but never answers `join` | `FAILED` with `E_CONNECT_TIMEOUT` after 5 seconds. |
 | Different app versions | `join_reject (VERSION_MISMATCH)`. |
 | Broken JSON or an unknown message type | Logged and ignored. The connection stays open. |
-| The Host stops the server | The Host sends `leave` and closes. The Client does not retry. |
-| The other app is killed without a goodbye | The ping fails. The state moves to `RECONNECTING` and, after the window, to `LISTENING` on the Host or `FAILED` on the Client. |
+| The Host stops the server | The Host sends `leave` and closes. The Client shows `E_HOST_CLOSED` and does not retry. |
+| The Client disconnects | The Client sends `leave` and closes. The Host returns to `LISTENING` and the room stays open. |
+| The same Client joins again on a new socket | The Host recognises its `peerId`, closes the old socket and answers `join_ack` with `resumed: true`. |
+| The link is lost without a goodbye | The socket closes or the ping fails. Today the Host returns to `LISTENING` and the Client goes to `FAILED` with `E_CONNECTION_LOST`. With M4 both sides first pass through `RECONNECTING` for the reconnection window. |
+
+**Refused commands and later failures are two different things.** A command that is not valid in the current state (start hosting twice, connect while hosting) is refused at once: its promise rejects with a code and the user sees a short message. A failure that happens later (Host not found, link lost) is part of the state: the snapshot carries `FAILED` and an error code, and the screen shows it for as long as it is true.
+
+**Confirmed in M1** on an emulator against a simulated peer: every row of the table above except the last, the state surviving a JavaScript reload, and one event per change after the reload (no duplicate listeners). Two real phones are checked together with M2.
 
 Every wait has a timeout. The values are in one Kotlin `Config` object and are listed in [Architecture](ARCHITECTURE.md#timeouts).
 

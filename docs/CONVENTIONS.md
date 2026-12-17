@@ -94,7 +94,9 @@ import { Button } from '../../shared/ui';                          // lint error
 | Store | `xxx.store.ts` | `call.store.ts` |
 | Service | `xxx.service.ts` | `p2pCall.service.ts` |
 | Types | `xxx.types.ts` | `native.types.ts` |
-| Mapper or parser (type casts allowed) | `xxx.mapper.ts`, `xxx.parser.ts` | `native.mapper.ts` |
+| Mapper or parser (type casts allowed) | `xxx.mapper.ts`, `xxx.parser.ts` | `connection.mapper.ts`, `connection.parser.ts` |
+| Selectors of a store | `xxx.selectors.ts` | `connection.selectors.ts` |
+| Sync: keeps one store equal to native state | `xxx.sync.ts` | `connection.sync.ts` |
 | Styles, only when large | `Xxx.styles.ts` | `CallScreen.styles.ts` |
 | Folder | lowercase | `features/call` |
 | Kotlin | One class per file, file name equals class name | `CallManager.kt` |
@@ -119,7 +121,7 @@ A type lives next to the thing that owns it: the contract with Kotlin in `src/na
 | ST1 | Every fact has one home: native-pushed in Zustand, promise results in TanStack Query, screen-only in `useState`. | Different kinds of state have different lifetimes and owners. |
 | ST2 | Never copy a value from one home into another. | A copy is a second source of truth and will go stale. |
 | ST3 | A store holds a snapshot and a setter. No business logic and no async work in stores. | Logic in a store would compete with the Kotlin core. |
-| ST4 | Only `app/bootstrap.ts` writes native snapshots into stores. | One writer makes the path of every snapshot traceable. |
+| ST4 | Native snapshots are written into a store by that feature's `*.sync.ts` only, and every sync is started from `app/bootstrap.ts`. | One writer per store makes the path of every snapshot traceable, and one start-up routine owns every subscription and its cleanup. |
 | ST5 | Components read through selectors that return the smallest piece they need. Never select the whole store. | A component re-renders only when its own data changes. |
 | ST6 | Anything that can be calculated is a named selector. It is never stored. | A stored derived value has to be kept in step by hand. |
 | ST7 | Selecting several fields uses `useShallow`. | A new object from a selector looks changed on every run. |

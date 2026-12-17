@@ -9,7 +9,7 @@ The design is complete and the app is being built milestone by milestone.
 | Milestone | Scope | Status |
 |---|---|---|
 | M0 | Base setup: tooling, lint rules, folder structure, theme tokens, shared helpers, navigation shell | Done |
-| M1 | Bridge and signaling: native module, Host server, Client connection, room join with manual IP | Planned |
+| M1 | Bridge and signaling: native module, Host server, Client connection, room join with manual IP | Done. Checked on an emulator against a simulated peer; the two-phone check runs with M2. |
 | M2 | Call end to end: two-way video and audio, accept, reject, end | Planned |
 | M3 | Controls: mute, camera on/off, switch camera | Planned |
 | M4 | Reconnection: backoff, rejoin, ICE restart, timeouts | Planned |
@@ -133,7 +133,20 @@ Development tools worth noting:
 | `lint-staged` | 17.7.0 | Runs lint and format checks on staged files only. |
 | `eslint`, `prettier`, `typescript` | from the React Native template | Lint, formatting and type-checking. |
 
-Native Android libraries (the WebRTC engine and the WebSocket library) are listed here when they are added to the build.
+Native Android libraries (declared in `android/app/build.gradle`):
+
+| Library | Version | Purpose |
+|---|---|---|
+| `org.java-websocket:Java-WebSocket` | 1.6.0 | WebSocket server inside the Host app, and the WebSocket client in the Client app. |
+| `org.jetbrains.kotlinx:kotlinx-coroutines-android` | 1.10.2 | The single "call thread" of the native core, and its timers. |
+
+The WebRTC engine is listed here when it is added to the build (milestone M2).
+
+## Troubleshooting
+
+- **`TurboModuleRegistry.getEnforcing(...): 'P2PCall' could not be found`** after a spec file in `src/native/specs` was added or changed. The native build decides at configure time whether the app has Codegen output, and an older configuration is cached. Delete `android/app/.cxx` and build again.
+- **The build stops on a Kotlin warning.** This is intended: `allWarningsAsErrors` is on in `android/app/build.gradle`. Fix the warning.
+- **Metro is not reachable from a device.** Run `adb -s <serial> reverse tcp:8081 tcp:8081` again; the mapping is lost when the device reconnects.
 
 ## Documentation
 
