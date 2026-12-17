@@ -3,6 +3,7 @@ import type { ReactElement } from 'react';
 import { ClientConnectBody } from '@/features/connection/components/ClientConnectBody';
 import { ConnectForm } from '@/features/connection/components/ConnectForm';
 import { ConnectionStatusPill } from '@/features/connection/components/ConnectionStatusPill';
+import { StartCallAction } from '@/features/connection/components/StartCallAction';
 import { useClientConnectScreen } from '@/features/connection/hooks/useClientConnectScreen';
 import { STRINGS } from '@/shared/constants';
 import { Screen, ScreenHeader, Stack } from '@/shared/ui';
@@ -31,6 +32,14 @@ export function ClientConnectScreen(): ReactElement {
               onChangePort={actions.changePort}
               onChangeRoomId={actions.changeRoomId}
               onSubmit={actions.connect}
+            />
+          }
+          callAction={
+            <StartCallAction
+              isStarting={state.isStartingCall}
+              isPermissionBlocked={state.isCallPermissionBlocked}
+              onStart={actions.startCall}
+              onOpenSettings={actions.openSettings}
             />
           }
           isDisconnecting={state.isDisconnecting}

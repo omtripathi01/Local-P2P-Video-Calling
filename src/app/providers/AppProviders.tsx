@@ -3,6 +3,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import type { ReactElement, ReactNode } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { navigationRef } from '@/app/navigation/navigationRef';
 import { navigationTheme } from '@/app/navigation/navigationTheme';
 import { AppErrorBoundary } from '@/app/providers/AppErrorBoundary';
 import { queryClient } from '@/app/providers/queryClient';
@@ -24,7 +25,9 @@ export function AppProviders({ children }: AppProvidersProps): ReactElement {
     <SafeAreaProvider>
       <AppErrorBoundary>
         <QueryClientProvider client={queryClient}>
-          <NavigationContainer theme={navigationTheme}>{children}</NavigationContainer>
+          <NavigationContainer ref={navigationRef} theme={navigationTheme}>
+            {children}
+          </NavigationContainer>
         </QueryClientProvider>
       </AppErrorBoundary>
     </SafeAreaProvider>

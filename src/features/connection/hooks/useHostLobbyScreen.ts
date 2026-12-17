@@ -1,9 +1,12 @@
 import { useCallback } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 
-import { selectHostLobbyView } from '@/features/connection/store/connection.selectors';
+import {
+  selectHostLobbyView,
+  selectHostScreenStatus,
+} from '@/features/connection/store/connection.selectors';
 import type { HostLobbyView } from '@/features/connection/store/connection.selectors';
-import { selectStatus, useConnectionStore } from '@/features/connection/store/connection.store';
+import { useConnectionStore } from '@/features/connection/store/connection.store';
 import { startLocalServer, stopLocalServer, useNativeCommand } from '@/native';
 import type { ConnectionStatus } from '@/native';
 import { useAppNavigation } from '@/shared/navigation';
@@ -35,7 +38,7 @@ export interface HostLobbyScreenModel {
  */
 export function useHostLobbyScreen(): HostLobbyScreenModel {
   const navigation = useAppNavigation();
-  const status = useConnectionStore(selectStatus);
+  const status = useConnectionStore(selectHostScreenStatus);
   const view = useConnectionStore(useShallow(selectHostLobbyView));
   const { run: runStart, isPending: isStarting } = useNativeCommand(startLocalServer);
   const { run: runStop, isPending: isStopping } = useNativeCommand(stopLocalServer);

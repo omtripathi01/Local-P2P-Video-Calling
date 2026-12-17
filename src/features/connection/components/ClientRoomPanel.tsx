@@ -7,14 +7,17 @@ import { Banner, Button, Stack, Surface } from '@/shared/ui';
 export interface ClientRoomPanelProps {
   readonly roomId: string | null;
   readonly address: string | null;
+  /** The "start video call" control, built by the screen. */
+  readonly callAction: ReactElement;
   readonly isDisconnecting: boolean;
   readonly onDisconnect: () => void;
 }
 
-/** The room a Client has joined: where it is connected, and "disconnect". */
+/** The room a Client has joined: where it is connected, "start video call" and "disconnect". */
 export function ClientRoomPanel({
   roomId,
   address,
+  callAction,
   isDisconnecting,
   onDisconnect,
 }: ClientRoomPanelProps): ReactElement {
@@ -29,6 +32,7 @@ export function ClientRoomPanel({
           <LabeledValue label={STRINGS.clientConnect.ipLabel} value={address ?? fallback} />
         </Stack>
       </Surface>
+      {callAction}
       <Button
         label={STRINGS.clientConnect.disconnect}
         variant="danger"

@@ -26,7 +26,10 @@ export function HostRoomPanel({
     <Stack gap="lg">
       <RoomInfoCard roomId={roomId} address={address} port={port} />
       {isPeerConnected ? (
-        <Banner tone="success" message={STRINGS.hostLobby.connectedHint} />
+        <Stack gap="md">
+          <Banner tone="success" message={STRINGS.hostLobby.connectedHint} />
+          <Text color="textSecondary">{STRINGS.hostLobby.waitingForCallHint}</Text>
+        </Stack>
       ) : (
         <Text color="textSecondary">{STRINGS.hostLobby.waitingHint}</Text>
       )}

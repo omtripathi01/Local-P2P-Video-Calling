@@ -11,6 +11,8 @@ export interface ClientConnectBodyProps {
   readonly view: ClientConnectView;
   /** The connect form, built by the screen. This component decides when it is shown. */
   readonly form: ReactElement;
+  /** The "start video call" control, built by the screen. Shown once the room is joined. */
+  readonly callAction: ReactElement;
   readonly isDisconnecting: boolean;
   readonly onDisconnect: () => void;
 }
@@ -19,6 +21,7 @@ export interface ClientConnectBodyProps {
 export function ClientConnectBody({
   view,
   form,
+  callAction,
   isDisconnecting,
   onDisconnect,
 }: ClientConnectBodyProps): ReactElement {
@@ -56,6 +59,7 @@ export function ClientConnectBody({
         <ClientRoomPanel
           roomId={view.roomId}
           address={view.address}
+          callAction={callAction}
           isDisconnecting={isDisconnecting}
           onDisconnect={onDisconnect}
         />

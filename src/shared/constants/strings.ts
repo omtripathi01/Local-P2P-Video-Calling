@@ -27,6 +27,7 @@ export const STRINGS = {
     portLabel: 'Port',
     waitingHint: 'On the other phone, choose "Join a call" and enter these details.',
     connectedHint: 'The other phone is in the room.',
+    waitingForCallHint: 'Waiting for the other phone to start a video call.',
     busyAsClient: 'This phone has joined a room. Disconnect from it before you host.',
   },
   clientConnect: {
@@ -41,6 +42,7 @@ export const STRINGS = {
     disconnect: 'Disconnect',
     connecting: 'Connecting to the host…',
     connectedHint: 'You are in the room.',
+    startCall: 'Start video call',
     busyAsHost: 'This phone is hosting a room. Stop hosting before you join another one.',
     errors: {
       ip: 'Enter an address like 192.168.1.10.',
@@ -56,6 +58,37 @@ export const STRINGS = {
     connected: 'Connected',
     reconnecting: 'Reconnecting',
     failed: 'Failed',
+  },
+  call: {
+    incomingTitle: 'Incoming video call',
+    incomingSubtitle: 'The other phone in the room is calling you.',
+    accept: 'Accept',
+    decline: 'Decline',
+    outgoingTitle: 'Calling…',
+    outgoingSubtitle: 'Waiting for the other phone to answer.',
+    cancel: 'Cancel',
+    end: 'End call',
+    status: {
+      connecting: 'Connecting…',
+      reconnecting: 'Reconnecting…',
+    },
+    localCameraOff: 'Your camera is off',
+    remoteCameraOff: 'The other camera is off',
+    endReasons: {
+      remoteHangup: 'The other phone ended the call.',
+      declined: 'The other phone declined the call.',
+      busy: 'The other phone is busy.',
+      noAnswer: 'The call was not answered.',
+      cancelled: 'The caller cancelled the call.',
+      connectionLost: 'The call ended because the connection was lost.',
+      failed: 'The call could not be completed.',
+    },
+  },
+  permissions: {
+    denied: 'Calls need camera and microphone access.',
+    blocked:
+      'Camera and microphone access is turned off for LocalCall. Allow both in Settings to make calls.',
+    openSettings: 'Open settings',
   },
   common: {
     retry: 'Try again',

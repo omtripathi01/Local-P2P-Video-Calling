@@ -1,5 +1,6 @@
 import type { ConnectionState } from '@/features/connection/store/connection.store';
 import { CONNECTION_ROLE, CONNECTION_STATUS } from '@/native';
+import type { ConnectionRole, ConnectionSnapshot, ConnectionStatus } from '@/native';
 import { ERROR_MESSAGES } from '@/shared/constants';
 import { ERROR_CODE } from '@/shared/errors';
 import type { ErrorCode } from '@/shared/errors';
@@ -67,15 +68,45 @@ function toFailureMessage(errorCode: ErrorCode | null): string {
   return ERROR_MESSAGES[errorCode ?? ERROR_CODE.E_UNKNOWN];
 }
 
-export function selectHostLobbyView(state: ConnectionState): HostLobbyView {
-  const { role, status, roomId, hostAddress, port, errorCode } = state.snapshot;
+/**
+ * The status as one screen sees it.
+ *
+ * Each screen belongs to one role. While the phone has the other role, this screen
+ * has nothing to show. The exception is a failed session of the other role: it is
+ * over and holds nothing, so this screen is free again and starts from rest.
+ * Kotlin applies the same rule and accepts a new start from FAILED in either role.
+ */
+type ScreenStatus = ConnectionStatus | 'otherRole';
 
-  if (role === CONNECTION_ROLE.CLIENT) {
-    return { kind: 'otherRole' };
+function toScreenStatus(snapshot: ConnectionSnapshot, otherRole: ConnectionRole): ScreenStatus {
+  if (snapshot.role !== otherRole) {
+    return snapshot.status;
   }
+  return snapshot.status === CONNECTION_STATUS.FAILED ? CONNECTION_STATUS.IDLE : 'otherRole';
+}
+
+/** The status for the pill on the Host screen. */
+export function selectHostScreenStatus(state: ConnectionState): ConnectionStatus {
+  const status = toScreenStatus(state.snapshot, CONNECTION_ROLE.CLIENT);
+
+  return status === 'otherRole' ? state.snapshot.status : status;
+}
+
+/** The status for the pill on the Join screen. */
+export function selectClientScreenStatus(state: ConnectionState): ConnectionStatus {
+  const status = toScreenStatus(state.snapshot, CONNECTION_ROLE.HOST);
+
+  return status === 'otherRole' ? state.snapshot.status : status;
+}
+
+export function selectHostLobbyView(state: ConnectionState): HostLobbyView {
+  const { roomId, hostAddress, port, errorCode } = state.snapshot;
+  const status = toScreenStatus(state.snapshot, CONNECTION_ROLE.CLIENT);
   const room: RoomDetails = { roomId, address: hostAddress, port };
 
   switch (status) {
+    case 'otherRole':
+      return { kind: 'otherRole' };
     case CONNECTION_STATUS.IDLE:
       return { kind: 'idle' };
     case CONNECTION_STATUS.STARTING:
@@ -94,13 +125,12 @@ export function selectHostLobbyView(state: ConnectionState): HostLobbyView {
 }
 
 export function selectClientConnectView(state: ConnectionState): ClientConnectView {
-  const { role, status, roomId, hostAddress, errorCode } = state.snapshot;
-
-  if (role === CONNECTION_ROLE.HOST) {
-    return { kind: 'otherRole' };
-  }
+  const { roomId, hostAddress, errorCode } = state.snapshot;
+  const status = toScreenStatus(state.snapshot, CONNECTION_ROLE.HOST);
 
   switch (status) {
+    case 'otherRole':
+      return { kind: 'otherRole' };
     case CONNECTION_STATUS.IDLE:
     case CONNECTION_STATUS.STARTING:
     case CONNECTION_STATUS.LISTENING:
