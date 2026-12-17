@@ -38,7 +38,7 @@ object Config {
     const val ICE_RESTART_DELAY_MS = 5_000L
 
     /** Waiting time before each reconnection attempt. The last value repeats. */
-    val RECONNECT_BACKOFF_MS: List<Long> = listOf(1_000L, 2_000L, 4_000L, 8_000L)
+    val RECONNECT_BACKOFF_MS: List<Long> = listOf(1_000L, 2_000L, 3_000L)
 
     /** Interval of the WebSocket ping that detects a dead link. */
     const val KEEP_ALIVE_INTERVAL_SECONDS = 5
