@@ -132,9 +132,13 @@ module.exports = {
     },
     ...featureOverrides,
     {
-      // Codegen requires spec files to use a default export.
+      // Codegen dictates the shape of spec files: a default export, and for a
+      // component the cast `codegenNativeComponent(...) as HostComponent<Props>`.
       files: ['src/native/specs/**/*.ts'],
-      rules: { 'no-restricted-exports': 'off' },
+      rules: {
+        'no-restricted-exports': 'off',
+        '@typescript-eslint/consistent-type-assertions': 'off',
+      },
     },
     {
       // The entry file sits outside src/ and reads app.json beside it.

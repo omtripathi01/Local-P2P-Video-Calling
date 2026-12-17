@@ -34,6 +34,30 @@ export interface ConnectionSnapshotWire {
   errorCode: string | null;
 }
 
+/**
+ * Call state as it crosses the bridge.
+ *
+ * status:    'IDLE' | 'OUTGOING' | 'INCOMING' | 'CONNECTING' | 'ACTIVE' | 'RECONNECTING' | 'ENDED'
+ * endReason: 'LOCAL_HANGUP' | 'REMOTE_HANGUP' | 'DECLINED' | 'REJECTED' | 'BUSY' | 'NO_ANSWER' |
+ *            'CANCELLED' | 'CONNECTION_LOST' | 'FAILED'. Set only while status is 'ENDED'.
+ *
+ * 'ENDED' is short-lived: Kotlin publishes it with the reason, releases the call's
+ * resources, and then publishes 'IDLE'.
+ */
+export interface CallSnapshotWire {
+  /** Grows by one with every change. A lower number is an older state. */
+  revision: number;
+  status: string;
+  callId: string | null;
+  endReason: string | null;
+  microphoneEnabled: boolean;
+  cameraEnabled: boolean;
+  /** True while the front camera is the one in use. */
+  frontCamera: boolean;
+  remoteMicrophoneEnabled: boolean;
+  remoteCameraEnabled: boolean;
+}
+
 export interface Spec extends TurboModule {
   /** The current state. Called once at start-up, after the event subscription is in place. */
   getConnectionSnapshot(): Promise<ConnectionSnapshotWire>;
@@ -48,8 +72,22 @@ export interface Spec extends TurboModule {
   connectToHost(ip: string, port: number, roomId: string): Promise<void>;
   disconnectFromHost(): Promise<void>;
 
+  /** The current call state. Called once at start-up, like `getConnectionSnapshot`. */
+  getCallSnapshot(): Promise<CallSnapshotWire>;
+
+  /** Client only: rings the Host. Needs camera and microphone permission. */
+  startVideoCall(): Promise<void>;
+  /** Host only: answers the ringing call. Needs camera and microphone permission. */
+  acceptCall(): Promise<void>;
+  /** Host only: declines the ringing call. */
+  rejectCall(): Promise<void>;
+  /** Either side: ends the call, or cancels it while it rings. */
+  endCall(): Promise<void>;
+
   /** Emitted after every change of the connection state. */
   readonly onConnectionSnapshot: CodegenTypes.EventEmitter<ConnectionSnapshotWire>;
+  /** Emitted after every change of the call state. */
+  readonly onCallSnapshot: CodegenTypes.EventEmitter<CallSnapshotWire>;
 }
 
 export default TurboModuleRegistry.getEnforcing<Spec>('P2PCall');
