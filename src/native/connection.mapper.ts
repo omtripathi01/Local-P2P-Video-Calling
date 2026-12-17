@@ -5,9 +5,9 @@ import {
   isConnectionStatus,
 } from '@/native/connection.types';
 import type { ConnectionSnapshot } from '@/native/connection.types';
+import { toErrorCode } from '@/native/errorCode.mapper';
 import type { ConnectionSnapshotWire } from '@/native/specs/NativeP2PCall';
-import { ERROR_CODE, isErrorCode } from '@/shared/errors';
-import type { ErrorCode } from '@/shared/errors';
+import { ERROR_CODE } from '@/shared/errors';
 import { createLogger, parseIpAddress, parseRoomId, toPort } from '@/shared/utils';
 
 const log = createLogger('Bridge');
@@ -35,10 +35,6 @@ function parseField<TWire, TDomain>(
   }
 
   return parsed;
-}
-
-function toErrorCode(value: string): ErrorCode {
-  return isErrorCode(value) ? value : ERROR_CODE.E_UNKNOWN;
 }
 
 /** The safe state for a snapshot the app does not understand. */

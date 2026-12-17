@@ -2,6 +2,8 @@ import { toCallSnapshot } from '@/native/call.mapper';
 import type { CallSnapshot } from '@/native/call.types';
 import { toConnectionSnapshot } from '@/native/connection.mapper';
 import type { ConnectionSnapshot, HostTarget } from '@/native/connection.types';
+import { toDiscoverySnapshot } from '@/native/discovery.mapper';
+import type { DiscoverySnapshot } from '@/native/discovery.types';
 import NativeP2PCall from '@/native/specs/NativeP2PCall';
 import { createLogger } from '@/shared/utils';
 
@@ -101,4 +103,27 @@ export function switchCamera(): Promise<void> {
   log.debug('command: switchCamera');
 
   return NativeP2PCall.switchCamera();
+}
+
+export async function getDiscoverySnapshot(): Promise<DiscoverySnapshot> {
+  const wire = await NativeP2PCall.getDiscoverySnapshot();
+
+  return toDiscoverySnapshot(wire);
+}
+
+/**
+ * Starts the search for Hosts on the local network. What it finds arrives as
+ * discovery snapshots. Safe to call while a search runs.
+ */
+export function startDiscovery(): Promise<void> {
+  log.debug('command: startDiscovery');
+
+  return NativeP2PCall.startDiscovery();
+}
+
+/** Stops the search and empties the list. Safe to call when no search runs. */
+export function stopDiscovery(): Promise<void> {
+  log.debug('command: stopDiscovery');
+
+  return NativeP2PCall.stopDiscovery();
 }

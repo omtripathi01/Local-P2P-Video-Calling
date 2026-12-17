@@ -11,8 +11,18 @@ export type {
   ConnectionStatus,
   HostTarget,
 } from '@/native/connection.types';
-export { subscribeToCallSnapshots, subscribeToConnectionSnapshots } from '@/native/eventBridge';
-export type { CallSnapshotListener, ConnectionSnapshotListener } from '@/native/eventBridge';
+export { INITIAL_DISCOVERY_SNAPSHOT } from '@/native/discovery.types';
+export type { DiscoveredHost, DiscoverySnapshot } from '@/native/discovery.types';
+export {
+  subscribeToCallSnapshots,
+  subscribeToConnectionSnapshots,
+  subscribeToDiscoverySnapshots,
+} from '@/native/eventBridge';
+export type {
+  CallSnapshotListener,
+  ConnectionSnapshotListener,
+  DiscoverySnapshotListener,
+} from '@/native/eventBridge';
 export {
   acceptCall,
   connectToHost,
@@ -20,9 +30,12 @@ export {
   endCall,
   getCallSnapshot,
   getConnectionSnapshot,
+  getDiscoverySnapshot,
   rejectCall,
+  startDiscovery,
   startLocalServer,
   startVideoCall,
+  stopDiscovery,
   stopLocalServer,
   switchCamera,
   toggleCamera,

@@ -2,6 +2,8 @@ import { toCallSnapshot } from '@/native/call.mapper';
 import type { CallSnapshot } from '@/native/call.types';
 import { toConnectionSnapshot } from '@/native/connection.mapper';
 import type { ConnectionSnapshot } from '@/native/connection.types';
+import { toDiscoverySnapshot } from '@/native/discovery.mapper';
+import type { DiscoverySnapshot } from '@/native/discovery.types';
 import NativeP2PCall from '@/native/specs/NativeP2PCall';
 import type { Unsubscribe } from '@/shared/types';
 
@@ -28,6 +30,16 @@ export type CallSnapshotListener = (snapshot: CallSnapshot) => void;
 export function subscribeToCallSnapshots(listener: CallSnapshotListener): Unsubscribe {
   const subscription = NativeP2PCall.onCallSnapshot(wire => {
     listener(toCallSnapshot(wire));
+  });
+
+  return () => subscription.remove();
+}
+
+export type DiscoverySnapshotListener = (snapshot: DiscoverySnapshot) => void;
+
+export function subscribeToDiscoverySnapshots(listener: DiscoverySnapshotListener): Unsubscribe {
+  const subscription = NativeP2PCall.onDiscoverySnapshot(wire => {
+    listener(toDiscoverySnapshot(wire));
   });
 
   return () => subscription.remove();
