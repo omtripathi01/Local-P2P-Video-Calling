@@ -31,7 +31,7 @@ The Client finds Hosts with Android NSD (mDNS). This has limits:
 
 - Only IPv4 addresses are used. A Host that resolves only to an IPv6 address is not listed.
 - Networks that block multicast or isolate clients do not pass the discovery packets. The Host is then not listed, although a direct connection may still work.
-- On one home Wi-Fi network the list worked in three of six runs on two phones (see [Open points](#open-points)). The search can also need a few seconds right after a phone joins the network.
+- On one home Wi-Fi network the list worked in five of eight runs on two phones (see [Open points](#open-points)). The search can also need a few seconds right after a phone joins the network.
 - A Host that disappears without stopping (battery empty, out of range) stays in the list until Android reports the service as lost.
 - If the search cannot start, the Join screen says so and the list stays empty.
 
@@ -157,7 +157,7 @@ The app was run on two physical phones (a Samsung Galaxy S25 Ultra with Android 
 
 | Point | What is uncertain | Fallback |
 |---|---|---|
-| Discovery on the test Wi-Fi | In six runs on two phones the host list found the Host within 3 to 5 s three times and stayed empty three times. In the empty runs the discovery packets were missing on the network itself: a laptop on the same Wi-Fi received none from the searching phone. It worked and failed in both directions, so it does not depend on which phone hosts. The access point is the likely cause, but this was not proven. | Manual entry of address, port and room code. It connected in every run. |
+| Discovery on the test Wi-Fi | In eight runs on two phones the host list found the Host within 3 to 5 s five times and stayed empty three times. It worked and failed in both directions, so it does not depend on which phone hosts. A laptop on the same Wi-Fi listened during two empty runs: in one it received no discovery packets from the searching phone, in the other it listed the Host's service while the phone still found nothing. The access point or the phone's NSD service is the likely cause, but this was not proven. | Manual entry of address, port and room code. It connected in every run. |
 | One phone provides the hotspot | The phone that provides a hotspot has no Android network object for the hotspot side. The app reads the interface list directly and switches WebRTC's network monitor off for this case, but a call between a hotspot phone and its client was not tested. | A third device or a router provides the network and both phones join it. |
 | Discovery over a hotspot | Android NSD may not advertise or find services on a hotspot interface on every phone. | Manual entry of address, port and room code. |
 | Sound by ear | On two phones both sides were in call audio mode with the microphone open, and in the browser test the app's audio reached the peer. The runs were driven through `adb` and nobody listened, so two-way sound and the effect of Mute are not confirmed by ear. | None. To be checked by a person in the first call. |
