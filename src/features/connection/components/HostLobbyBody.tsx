@@ -1,18 +1,22 @@
 import type { ReactElement } from 'react';
 
+import { HostIntro } from '@/features/connection/components/HostIntro';
 import { HostRoomPanel } from '@/features/connection/components/HostRoomPanel';
 import { ProgressNotice } from '@/features/connection/components/ProgressNotice';
 import type { HostLobbyView } from '@/features/connection/store/connection.selectors';
 import { STRINGS } from '@/shared/constants';
-import { Banner, Button, Stack, Text } from '@/shared/ui';
+import { Banner } from '@/shared/ui';
 import { assertNever } from '@/shared/utils';
 
 export interface HostLobbyBodyProps {
   readonly view: HostLobbyView;
   readonly isStarting: boolean;
   readonly isStopping: boolean;
+  /** The way to the chat, built by the screen. Null while the other phone is not in the room. */
+  readonly chatRow: ReactElement | null;
   readonly onStart: () => void;
   readonly onStop: () => void;
+  readonly onShare: () => void;
 }
 
 /** One block of content per state of the Host lobby. */
@@ -20,23 +24,14 @@ export function HostLobbyBody({
   view,
   isStarting,
   isStopping,
+  chatRow,
   onStart,
   onStop,
+  onShare,
 }: HostLobbyBodyProps): ReactElement {
   switch (view.kind) {
     case 'idle':
-      return (
-        <Stack gap="lg">
-          <Text color="textSecondary">{STRINGS.hostLobby.intro}</Text>
-          <Button
-            label={STRINGS.hostLobby.start}
-            size="large"
-            fullWidth
-            loading={isStarting}
-            onPress={onStart}
-          />
-        </Stack>
-      );
+      return <HostIntro isStarting={isStarting} onStart={onStart} />;
     case 'starting':
       return <ProgressNotice message={STRINGS.hostLobby.starting} />;
     case 'waiting':
@@ -48,6 +43,8 @@ export function HostLobbyBody({
           port={view.port}
           isPeerConnected={view.kind === 'connected'}
           isStopping={isStopping}
+          chatRow={chatRow}
+          onShare={onShare}
           onStop={onStop}
         />
       );

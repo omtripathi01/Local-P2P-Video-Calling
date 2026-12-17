@@ -4,7 +4,7 @@ import { HostListContent } from '@/features/connection/components/HostListConten
 import type { HostListView } from '@/features/connection/store/discovery.selectors';
 import type { DiscoveredHost } from '@/native';
 import { STRINGS } from '@/shared/constants';
-import { Stack, Text } from '@/shared/ui';
+import { Appear, Stack, Text } from '@/shared/ui';
 
 export interface HostListProps {
   readonly view: HostListView;
@@ -19,11 +19,13 @@ export function HostList({ view, isConnecting, onSelect }: HostListProps): React
   }
 
   return (
-    <Stack gap="md">
-      <Text variant="label" color="textSecondary">
-        {STRINGS.clientConnect.hostsHeading}
-      </Text>
-      <HostListContent view={view} isConnecting={isConnecting} onSelect={onSelect} />
-    </Stack>
+    <Appear>
+      <Stack gap="md">
+        <Text variant="label" color="textSecondary">
+          {STRINGS.clientConnect.hostsHeading}
+        </Text>
+        <HostListContent view={view} isConnecting={isConnecting} onSelect={onSelect} />
+      </Stack>
+    </Appear>
   );
 }

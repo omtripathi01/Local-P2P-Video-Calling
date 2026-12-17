@@ -1,7 +1,7 @@
 import type { ReactElement } from 'react';
 
 import { STRINGS } from '@/shared/constants';
-import { Button, Screen, Stack, Text } from '@/shared/ui';
+import { Button, EmptyState, Screen, Stack } from '@/shared/ui';
 
 export interface ErrorFallbackProps {
   readonly onRetry: () => void;
@@ -11,10 +11,14 @@ export interface ErrorFallbackProps {
 export function ErrorFallback({ onRetry }: ErrorFallbackProps): ReactElement {
   return (
     <Screen>
-      <Stack flex={1} gap="lg" justify="center">
-        <Text variant="heading">{STRINGS.errorBoundary.title}</Text>
-        <Text color="textSecondary">{STRINGS.errorBoundary.message}</Text>
-        <Button label={STRINGS.common.retry} onPress={onRetry} />
+      <Stack flex={1} justify="center">
+        <EmptyState
+          icon="alert"
+          tone="danger"
+          title={STRINGS.errorBoundary.title}
+          description={STRINGS.errorBoundary.message}
+          action={<Button label={STRINGS.common.retry} icon="refresh" onPress={onRetry} />}
+        />
       </Stack>
     </Screen>
   );

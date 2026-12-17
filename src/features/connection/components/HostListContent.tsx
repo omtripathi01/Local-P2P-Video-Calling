@@ -1,7 +1,8 @@
 import type { ReactElement } from 'react';
 
 import { HostListItem } from '@/features/connection/components/HostListItem';
-import { ProgressNotice } from '@/features/connection/components/ProgressNotice';
+import { SearchRadar } from '@/features/connection/components/SearchRadar';
+import { staggerDelay } from '@/features/connection/connection.motion';
 import type { VisibleHostListView } from '@/features/connection/store/discovery.selectors';
 import type { DiscoveredHost } from '@/native';
 import { STRINGS } from '@/shared/constants';
@@ -29,12 +30,18 @@ export function HostListContent({
 }: HostListContentProps): ReactElement {
   switch (view.kind) {
     case 'searching':
-      return <ProgressNotice message={STRINGS.clientConnect.searching} />;
+      return <SearchRadar />;
     case 'hosts':
       return (
         <Stack gap="sm">
-          {view.hosts.map(host => (
-            <HostListItem key={host.name} host={host} disabled={isConnecting} onSelect={onSelect} />
+          {view.hosts.map((host, position) => (
+            <HostListItem
+              key={host.name}
+              host={host}
+              disabled={isConnecting}
+              delay={staggerDelay(position)}
+              onSelect={onSelect}
+            />
           ))}
         </Stack>
       );

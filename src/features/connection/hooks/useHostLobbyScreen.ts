@@ -1,6 +1,8 @@
 import { useCallback } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 
+import { useRoomChat } from '@/features/connection/hooks/useRoomChat';
+import { useShareRoom } from '@/features/connection/hooks/useShareRoom';
 import {
   selectHostLobbyView,
   selectHostScreenStatus,
@@ -17,11 +19,17 @@ export interface HostLobbyScreenState {
   /** True while Kotlin has not yet answered the command. */
   readonly isStarting: boolean;
   readonly isStopping: boolean;
+  /** True while the other phone is in the room. The way to the chat is shown only then. */
+  readonly isChatAvailable: boolean;
+  readonly unreadChatCount: number;
 }
 
 export interface HostLobbyScreenActions {
   readonly start: () => void;
   readonly stop: () => void;
+  /** Hands room code, address and port to Android's share sheet. */
+  readonly share: () => void;
+  readonly openChat: () => void;
   readonly goBack: () => void;
 }
 
@@ -42,6 +50,8 @@ export function useHostLobbyScreen(): HostLobbyScreenModel {
   const view = useConnectionStore(useShallow(selectHostLobbyView));
   const { run: runStart, isPending: isStarting } = useNativeCommand(startLocalServer);
   const { run: runStop, isPending: isStopping } = useNativeCommand(stopLocalServer);
+  const chat = useRoomChat();
+  const share = useShareRoom(view);
 
   // The wrappers keep the press event of a button out of the command's arguments.
   const start = useCallback(() => runStart(), [runStart]);
@@ -49,7 +59,14 @@ export function useHostLobbyScreen(): HostLobbyScreenModel {
   const goBack = useCallback(() => navigation.goBack(), [navigation]);
 
   return {
-    state: { status, view, isStarting, isStopping },
-    actions: { start, stop, goBack },
+    state: {
+      status,
+      view,
+      isStarting,
+      isStopping,
+      isChatAvailable: chat.isAvailable,
+      unreadChatCount: chat.unreadCount,
+    },
+    actions: { start, stop, share, openChat: chat.open, goBack },
   };
 }

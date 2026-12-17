@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react';
 
+import { ChatRow } from '@/features/connection/components/ChatRow';
 import { ConnectionStatusPill } from '@/features/connection/components/ConnectionStatusPill';
 import { HostLobbyBody } from '@/features/connection/components/HostLobbyBody';
 import { useHostLobbyScreen } from '@/features/connection/hooks/useHostLobbyScreen';
@@ -23,8 +24,14 @@ export function HostLobbyScreen(): ReactElement {
           view={state.view}
           isStarting={state.isStarting}
           isStopping={state.isStopping}
+          chatRow={
+            state.isChatAvailable ? (
+              <ChatRow unreadCount={state.unreadChatCount} onPress={actions.openChat} />
+            ) : null
+          }
           onStart={actions.start}
           onStop={actions.stop}
+          onShare={actions.share}
         />
       </Stack>
     </Screen>

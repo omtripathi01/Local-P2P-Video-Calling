@@ -33,7 +33,24 @@ const STATUS_LABEL = {
   FAILED: STRINGS.connectionStatus.failed,
 } as const satisfies Record<ConnectionStatus, string>;
 
+/** The statuses in which the app works on something. The dot pulses in these. */
+const STATUS_BUSY = {
+  IDLE: false,
+  STARTING: true,
+  LISTENING: false,
+  CONNECTING: true,
+  CONNECTED: false,
+  RECONNECTING: true,
+  FAILED: false,
+} as const satisfies Record<ConnectionStatus, boolean>;
+
 /** The connection status as a coloured dot and a word. */
 export function ConnectionStatusPill({ status }: ConnectionStatusPillProps): ReactElement {
-  return <StatusPill tone={STATUS_TONE[status]} label={STATUS_LABEL[status]} />;
+  return (
+    <StatusPill
+      tone={STATUS_TONE[status]}
+      label={STATUS_LABEL[status]}
+      busy={STATUS_BUSY[status]}
+    />
+  );
 }

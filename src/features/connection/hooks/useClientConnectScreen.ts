@@ -5,6 +5,7 @@ import { useStartCall } from '@/features/call';
 import type { ConnectFormFields } from '@/features/connection/connection.types';
 import { useConnectForm } from '@/features/connection/hooks/useConnectForm';
 import { useHostDiscovery } from '@/features/connection/hooks/useHostDiscovery';
+import { useRoomChat } from '@/features/connection/hooks/useRoomChat';
 import {
   selectClientConnectView,
   selectClientScreenStatus,
@@ -32,6 +33,9 @@ export interface ClientConnectScreenState {
   readonly isStartingCall: boolean;
   /** True when Android no longer asks for camera and microphone access. */
   readonly isCallPermissionBlocked: boolean;
+  /** True while the other phone is in the room. The way to the chat is shown only then. */
+  readonly isChatAvailable: boolean;
+  readonly unreadChatCount: number;
 }
 
 export interface ClientConnectScreenActions {
@@ -44,6 +48,7 @@ export interface ClientConnectScreenActions {
   readonly disconnect: () => void;
   readonly startCall: () => void;
   readonly openSettings: () => void;
+  readonly openChat: () => void;
   readonly goBack: () => void;
 }
 
@@ -74,6 +79,7 @@ export function useClientConnectScreen(): ClientConnectScreenModel {
   const { run: runConnect, isPending: isConnecting } = useNativeCommand(connectToHost);
   const { run: runDisconnect, isPending: isDisconnecting } = useNativeCommand(disconnectFromHost);
   const call = useStartCall();
+  const chat = useRoomChat();
   const { target } = form;
 
   const connect = useCallback(() => {
@@ -101,6 +107,8 @@ export function useClientConnectScreen(): ClientConnectScreenModel {
       isDisconnecting,
       isStartingCall: call.isPending,
       isCallPermissionBlocked: call.permissionStatus === MEDIA_PERMISSION_STATUS.BLOCKED,
+      isChatAvailable: chat.isAvailable,
+      unreadChatCount: chat.unreadCount,
     },
     actions: {
       changeIp: form.changeIp,
@@ -111,6 +119,7 @@ export function useClientConnectScreen(): ClientConnectScreenModel {
       disconnect,
       startCall: call.start,
       openSettings: call.openSettings,
+      openChat: chat.open,
       goBack,
     },
   };

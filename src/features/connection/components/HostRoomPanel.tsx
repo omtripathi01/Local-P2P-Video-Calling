@@ -1,8 +1,11 @@
 import type { ReactElement } from 'react';
 
 import { RoomInfoCard } from '@/features/connection/components/RoomInfoCard';
+import { SuccessNotice } from '@/features/connection/components/SuccessNotice';
+import { WaitingNotice } from '@/features/connection/components/WaitingNotice';
+import { staggerDelay } from '@/features/connection/connection.motion';
 import { STRINGS } from '@/shared/constants';
-import { Banner, Button, Stack, Text } from '@/shared/ui';
+import { Appear, Button, Stack } from '@/shared/ui';
 
 export interface HostRoomPanelProps {
   readonly roomId: string | null;
@@ -10,6 +13,9 @@ export interface HostRoomPanelProps {
   readonly port: number | null;
   readonly isPeerConnected: boolean;
   readonly isStopping: boolean;
+  /** The way to the chat, built by the screen. Null while the other phone is not in the room. */
+  readonly chatRow: ReactElement | null;
+  readonly onShare: () => void;
   readonly onStop: () => void;
 }
 
@@ -20,31 +26,37 @@ export function HostRoomPanel({
   port,
   isPeerConnected,
   isStopping,
+  chatRow,
+  onShare,
   onStop,
 }: HostRoomPanelProps): ReactElement {
   return (
-    <Stack gap="lg">
-      <RoomInfoCard roomId={roomId} address={address} port={port} />
+    <Stack gap="xl">
+      <Appear>
+        <RoomInfoCard roomId={roomId} address={address} port={port} onShare={onShare} />
+      </Appear>
       {isPeerConnected ? (
-        <Stack gap="md">
-          <Banner tone="success" message={STRINGS.hostLobby.connectedHint} />
-          <Text color="textSecondary">{STRINGS.hostLobby.waitingForCallHint}</Text>
-        </Stack>
+        <SuccessNotice
+          title={STRINGS.hostLobby.connectedHint}
+          message={STRINGS.hostLobby.waitingForCallHint}
+        />
       ) : (
-        <Stack gap="sm">
-          <Text color="textSecondary">{STRINGS.hostLobby.waitingHint}</Text>
-          <Text variant="caption" color="textSecondary">
-            {STRINGS.common.sameNetworkHint}
-          </Text>
-        </Stack>
+        <WaitingNotice
+          icon="smartphone"
+          message={STRINGS.hostLobby.waitingHint}
+          hint={STRINGS.common.sameNetworkHint}
+        />
       )}
-      <Button
-        label={STRINGS.hostLobby.stop}
-        variant="danger"
-        fullWidth
-        loading={isStopping}
-        onPress={onStop}
-      />
+      {chatRow}
+      <Appear delay={staggerDelay(1)} from="none">
+        <Button
+          label={STRINGS.hostLobby.stop}
+          variant="danger"
+          fullWidth
+          loading={isStopping}
+          onPress={onStop}
+        />
+      </Appear>
     </Stack>
   );
 }

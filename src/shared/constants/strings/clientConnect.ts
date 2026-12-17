@@ -7,6 +7,7 @@ export const CLIENT_CONNECT_STRINGS = {
     'Choose the host phone from the list, or enter the details it shows. Both phones must be on the same Wi-Fi or hotspot.',
   hostsHeading: 'Hosts on this network',
   searching: 'Searching for hosts…',
+  searchingHint: 'Start hosting on the other phone. Its room appears here by itself.',
   searchFailed: 'This phone could not search the network. Enter the details below.',
   join: 'Join',
   manualHeading: 'Or enter the details',

@@ -99,6 +99,18 @@ export function selectClientScreenStatus(state: ConnectionState): ConnectionStat
   return status === 'otherRole' ? state.snapshot.status : status;
 }
 
+/**
+ * True while the other phone is in the room.
+ *
+ * A short break of the link counts as "in the room": the room is still there and
+ * the link is being restored, so the chat stays open and keeps its messages.
+ */
+export function selectIsPeerInRoom(state: ConnectionState): boolean {
+  const { peerConnected, status, roomId } = state.snapshot;
+
+  return peerConnected || (status === CONNECTION_STATUS.RECONNECTING && roomId !== null);
+}
+
 export function selectHostLobbyView(state: ConnectionState): HostLobbyView {
   const { roomId, hostAddress, port, errorCode } = state.snapshot;
   const status = toScreenStatus(state.snapshot, CONNECTION_ROLE.CLIENT);

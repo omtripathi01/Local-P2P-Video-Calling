@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react';
 
+import { ChatRow } from '@/features/connection/components/ChatRow';
 import { ClientConnectBody } from '@/features/connection/components/ClientConnectBody';
 import { ConnectForm } from '@/features/connection/components/ConnectForm';
 import { ConnectionStatusPill } from '@/features/connection/components/ConnectionStatusPill';
@@ -49,6 +50,11 @@ export function ClientConnectScreen(): ReactElement {
               onStart={actions.startCall}
               onOpenSettings={actions.openSettings}
             />
+          }
+          chatRow={
+            state.isChatAvailable ? (
+              <ChatRow unreadCount={state.unreadChatCount} onPress={actions.openChat} />
+            ) : null
           }
           isDisconnecting={state.isDisconnecting}
           onDisconnect={actions.disconnect}

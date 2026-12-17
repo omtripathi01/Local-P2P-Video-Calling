@@ -26,6 +26,7 @@ export function StartCallAction({
     <Stack gap="md">
       <Button
         label={STRINGS.clientConnect.startCall}
+        icon="video"
         size="large"
         fullWidth
         loading={isStarting}

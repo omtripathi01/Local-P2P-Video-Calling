@@ -1,11 +1,11 @@
 import type { ReactElement } from 'react';
 
 import { ClientRoomPanel } from '@/features/connection/components/ClientRoomPanel';
+import { ConnectingPanel } from '@/features/connection/components/ConnectingPanel';
 import { JoinOptions } from '@/features/connection/components/JoinOptions';
-import { ProgressNotice } from '@/features/connection/components/ProgressNotice';
 import type { ClientConnectView } from '@/features/connection/store/connection.selectors';
 import { STRINGS } from '@/shared/constants';
-import { Banner, Button, Stack, Text } from '@/shared/ui';
+import { Appear, Banner, Stack, Text } from '@/shared/ui';
 import { assertNever } from '@/shared/utils';
 
 export interface ClientConnectBodyProps {
@@ -16,24 +16,23 @@ export interface ClientConnectBodyProps {
   readonly form: ReactElement;
   /** The "start video call" control, built by the screen. Shown once the room is joined. */
   readonly callAction: ReactElement;
+  /** The way to the chat, built by the screen. Null while the other phone is not in the room. */
+  readonly chatRow: ReactElement | null;
   readonly isDisconnecting: boolean;
   readonly onDisconnect: () => void;
 }
 
 /** One block of content per state of the Join screen. */
-export function ClientConnectBody({
-  view,
-  hostList,
-  form,
-  callAction,
-  isDisconnecting,
-  onDisconnect,
-}: ClientConnectBodyProps): ReactElement {
+export function ClientConnectBody(props: ClientConnectBodyProps): ReactElement {
+  const { view, hostList, form, callAction, chatRow, isDisconnecting, onDisconnect } = props;
+
   switch (view.kind) {
     case 'form':
       return (
         <Stack gap="lg">
-          <Text color="textSecondary">{STRINGS.clientConnect.intro}</Text>
+          <Appear from="none">
+            <Text color="textSecondary">{STRINGS.clientConnect.intro}</Text>
+          </Appear>
           <JoinOptions hostList={hostList} form={form} />
         </Stack>
       );
@@ -47,16 +46,7 @@ export function ClientConnectBody({
       );
     case 'connecting':
       return (
-        <Stack gap="lg">
-          <ProgressNotice message={STRINGS.clientConnect.connecting} />
-          <Button
-            label={STRINGS.clientConnect.cancel}
-            variant="secondary"
-            fullWidth
-            loading={isDisconnecting}
-            onPress={onDisconnect}
-          />
-        </Stack>
+        <ConnectingPanel chatRow={chatRow} isCancelling={isDisconnecting} onCancel={onDisconnect} />
       );
     case 'connected':
       return (
@@ -64,6 +54,7 @@ export function ClientConnectBody({
           roomId={view.roomId}
           address={view.address}
           callAction={callAction}
+          chatRow={chatRow}
           isDisconnecting={isDisconnecting}
           onDisconnect={onDisconnect}
         />
