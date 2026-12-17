@@ -105,7 +105,7 @@ Kotlin sources are in `android/app/src/main/java/com/localcall/`.
 | `core/common` | `CallThread`, `SnapshotStore`, `Config`, `ErrorCode`, `AppError`, `Logger`, `Releasable` | The shared base: one thread, one state holder, every number, every error code, one way to log |
 | `core/signaling` | `SignalingServer`, `SignalingClient`, `SignalingCodec`, `SignalingMessage` | The WebSocket and the JSON messages. Reports "a message arrived". Makes no decisions. |
 | `core/connection` | `ConnectionManager`, `HostSession`, `ClientLink`, `ClientSession`, `ConnectionTransitions`, `LocalNetworkBinder`, `LocalAddressResolver`, `RoomIdPolicy`, `HostTargetParser`, `PeerChannel` | The signaling link: Host and Client roles, the room, the connection state machine, reconnection |
-| `core/call` | `CallManager`, `CallTransitions`, `CallTimers`, `CallNegotiation`, `LocalMediaControls`, `MediaPermissionChecker` | The call: its state machine, timers, and what each message and each media event means |
+| `core/call` | `CallManager`, `CallRecovery`, `CallTransitions`, `CallTimers`, `CallNegotiation`, `LocalMediaControls`, `MediaPermissionChecker` | The call: its state machine, timers, and what each message and each media event means |
 | `core/webrtc` | `WebRtcEngine`, `WebRtcMediaSession`, `PeerLink`, `LocalMedia`, `VideoRouter`, `MediaSession` | WebRTC: factory, peer connection, camera and microphone, and the routing of video tracks to views |
 | `core/audio` | `AudioRouter` | Android audio mode, audio focus and the output route |
 | `core/discovery` | `DiscoveryManager`, `ServiceAdvertiser`, `HostBrowser`, `ServiceNaming` | Android NSD: the Host advertises its room, the Client searches |
@@ -116,7 +116,7 @@ Kotlin sources are in `android/app/src/main/java/com/localcall/`.
 
 How the parts are connected:
 
-- **Two coordinators, one direction.** `ConnectionManager` owns the signaling link. `CallManager` owns the call. `CallManager` uses the connection through a small interface, `PeerChannel` (send a call message, receive call messages, read the connection state). The connection layer knows nothing about calls.
+- **Two coordinators, one direction.** `ConnectionManager` owns the signaling link. `CallManager` owns the call and hands the part after set-up (a lost media path, a lost signaling link, camera trouble) to `CallRecovery`. Both use the connection through a small interface, `PeerChannel` (send a call message, receive call messages, read the connection state). The connection layer knows nothing about calls.
 - **Interfaces at the seams.** `CallManager` talks to media through the interface `MediaSession`, and no WebRTC type crosses it. It does not know whether the phone is the Host or the Client beyond the role in the connection snapshot.
 - **Subsystems do not know each other.** `signaling` does not import `webrtc`. `webrtc` does not import `signaling`. `CallNegotiation` is the one small class that turns a media event into a signaling message and back.
 - **Followers listen to state.** `DiscoveryManager` listens to the connection state and advertises the room while the phone hosts. `CallServiceController` listens to the call state and runs the foreground service while a call has the camera or microphone open. Neither is called by the managers.

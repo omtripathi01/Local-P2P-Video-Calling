@@ -20,7 +20,7 @@ Contents:
 
 | Requirement of the assignment | Section | Main classes |
 |---|---|---|
-| Handle network disconnection during calls | 2 | `CallManager`, `ClientLink`, `HostSession`, `PeerLink` |
+| Handle network disconnection during calls | 2 | `CallRecovery`, `ClientLink`, `HostSession`, `PeerLink` |
 | Handle call termination from either device | 3 | `CallManager`, `CallForegroundService` |
 | Handle app background and foreground transitions | 4 | `CallForegroundService`, `CallServiceController`, `AppVisibilityMonitor`, `LocalMediaControls` |
 | Handle camera and microphone permission denial | 5 | `permissions.service.ts`, `useMediaCommand`, `MediaPermissionChecker` |

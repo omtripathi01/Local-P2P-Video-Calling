@@ -23,7 +23,7 @@ During a call the two phones are connected by two separate links:
 | Link | Carries | Protocol | Owner in Kotlin |
 |---|---|---|---|
 | Signaling link | Small JSON messages: join, ring, accept, offer, answer, addresses, end | WebSocket over TCP, Host is the server | `ConnectionManager` (`core/connection/`) |
-| Media path | Audio and video | WebRTC (UDP, encrypted with DTLS-SRTP), directly between the phones | `CallManager` with `WebRtcMediaSession` (`core/call/`, `core/webrtc/`) |
+| Media path | Audio and video | WebRTC (UDP, encrypted with DTLS-SRTP), directly between the phones | `CallManager` and `CallRecovery` with `WebRtcMediaSession` (`core/call/`, `core/webrtc/`) |
 
 They fail independently. The WebSocket can drop while audio and video still flow, and the media path can stop while the WebSocket is fine. For this reason the app has two state machines, one per link, and each has its own recovery.
 
@@ -244,7 +244,7 @@ Commands that do not fit the current status are refused:
 
 ## 7. Reconnection of the media path
 
-WebRTC reports the state of the media path. `PeerLink` passes three of the states on, and `CallManager` acts on them:
+WebRTC reports the state of the media path. `PeerLink` passes three of the states on, and `CallRecovery` (the part of the call that keeps it through a loss) acts on them:
 
 | WebRTC reports | Meaning | Action |
 |---|---|---|
@@ -252,7 +252,7 @@ WebRTC reports the state of the media path. `PeerLink` passes three of the state
 | `DISCONNECTED` | Packets stopped a moment ago. WebRTC is still trying the known addresses. | `RECONNECTING`. Wait: a short gap often heals without any action. |
 | `FAILED` | WebRTC gave up on the known addresses | `RECONNECTING`, and an ICE restart is requested at once |
 
-Recovery steps (`CallManager.beginReconnecting`):
+Recovery steps (`CallRecovery.beginReconnecting`):
 
 1. The status becomes `RECONNECTING`. Camera, microphone and the peer connection stay open.
 2. Two timers start: the restart timer, 5 s (`Config.ICE_RESTART_DELAY_MS`), and the window timer, 30 s (`Config.RECONNECT_WINDOW_MS`).
@@ -260,7 +260,7 @@ Recovery steps (`CallManager.beginReconnecting`):
 4. When the restart timer ends, or at once when WebRTC reports `FAILED`, the Client makes an **ICE restart**: a new `offer` and `answer` with new addresses for the same call. Video continues without reopening the camera.
 5. When the window timer ends first, the call ends with `CONNECTION_LOST` and `call_end` is sent if the link allows it.
 
-Rules for the ICE restart (`CallManager.restartMediaPath`, `PeerLink.restartIce`):
+Rules for the ICE restart (`CallRecovery.restartMediaPath`, `PeerLink.restartIce`):
 
 - **Only the Client restarts**, because the Client is always the side that makes the offer. See [Signaling](SIGNALING.md#8-negotiation-rules).
 - **Only when the signaling link is up.** The new offer and answer travel over it. If the link is down too, the restart waits. As soon as the Client has rejoined the room, the restart is made and `media_state` is sent again.
@@ -271,7 +271,7 @@ A full network drop therefore recovers in this order: both links stop, the signa
 
 ## 8. How the two state machines work together
 
-`CallManager` listens to the connection state (`CallManager.onConnectionChanged`). The call state never changes the connection state.
+The call listens to the connection state (`CallRecovery.onConnectionChanged`). The call state never changes the connection state.
 
 | Connection event | Call is ringing (`OUTGOING`, `INCOMING`) | Call was answered (`CONNECTING`, `ACTIVE`, `RECONNECTING`) |
 |---|---|---|

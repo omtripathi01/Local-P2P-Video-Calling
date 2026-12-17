@@ -124,7 +124,11 @@ Notes:
 
 - The release build is signed with the debug key of the React Native template, so it builds without a private keystore. It is meant for testing, not for a store. See [Limitations](docs/LIMITATIONS.md#16-the-release-apk-is-signed-with-the-debug-key).
 - If a debug build of the app is already installed, `install -r` replaces it. Both use the same key and the same application ID, `com.localcall`.
-- The APK contains the native libraries for `armeabi-v7a`, `arm64-v8a`, `x86` and `x86_64`.
+- This command packs the native libraries for `armeabi-v7a`, `arm64-v8a`, `x86` and `x86_64`, so the APK also runs on emulators. The APK on the [Releases page](https://github.com/omtripathi01/local-p2p-video-call/releases) is for phones only and is smaller. It was built with:
+
+  ```sh
+  ./gradlew assembleRelease -PreactNativeArchitectures=armeabi-v7a,arm64-v8a
+  ```
 
 ## How to use the app
 
