@@ -1,15 +1,41 @@
 import type { ReactElement } from 'react';
 
+import { ClientConnectBody } from '@/features/connection/components/ClientConnectBody';
+import { ConnectForm } from '@/features/connection/components/ConnectForm';
+import { ConnectionStatusPill } from '@/features/connection/components/ConnectionStatusPill';
+import { useClientConnectScreen } from '@/features/connection/hooks/useClientConnectScreen';
 import { STRINGS } from '@/shared/constants';
-import { Screen, Stack, Text } from '@/shared/ui';
+import { Screen, ScreenHeader, Stack } from '@/shared/ui';
 
-/** Client side: find a Host and join its room. */
+/** Client side: enter the Host's details and join its room. */
 export function ClientConnectScreen(): ReactElement {
+  const { state, actions } = useClientConnectScreen();
+
   return (
-    <Screen>
-      <Stack gap="sm">
-        <Text variant="heading">{STRINGS.clientConnect.title}</Text>
-        <Text color="textSecondary">{STRINGS.clientConnect.placeholder}</Text>
+    <Screen scroll>
+      <Stack gap="xl">
+        <ScreenHeader
+          title={STRINGS.clientConnect.title}
+          backLabel={STRINGS.common.back}
+          onBack={actions.goBack}
+        />
+        <ConnectionStatusPill status={state.status} />
+        <ClientConnectBody
+          view={state.view}
+          form={
+            <ConnectForm
+              fields={state.form}
+              canSubmit={state.canConnect}
+              isSubmitting={state.isConnecting}
+              onChangeIp={actions.changeIp}
+              onChangePort={actions.changePort}
+              onChangeRoomId={actions.changeRoomId}
+              onSubmit={actions.connect}
+            />
+          }
+          isDisconnecting={state.isDisconnecting}
+          onDisconnect={actions.disconnect}
+        />
       </Stack>
     </Screen>
   );

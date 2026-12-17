@@ -1,3 +1,4 @@
+import { startConnectionSync } from '@/features/connection';
 import type { Unsubscribe } from '@/shared/types';
 import { createLogger } from '@/shared/utils';
 
@@ -11,7 +12,7 @@ const log = createLogger('App');
  * more listener and each event would be handled several times.
  */
 export function bootstrap(): Unsubscribe {
-  const subscriptions: Unsubscribe[] = [];
+  const subscriptions: Unsubscribe[] = [startConnectionSync()];
   log.info('started');
 
   return () => {

@@ -1,15 +1,31 @@
 import type { ReactElement } from 'react';
 
+import { ConnectionStatusPill } from '@/features/connection/components/ConnectionStatusPill';
+import { HostLobbyBody } from '@/features/connection/components/HostLobbyBody';
+import { useHostLobbyScreen } from '@/features/connection/hooks/useHostLobbyScreen';
 import { STRINGS } from '@/shared/constants';
-import { Screen, Stack, Text } from '@/shared/ui';
+import { Screen, ScreenHeader, Stack } from '@/shared/ui';
 
-/** Host side: run the signaling server and wait for a Client. */
+/** Host side: open a room and wait for the Client. */
 export function HostLobbyScreen(): ReactElement {
+  const { state, actions } = useHostLobbyScreen();
+
   return (
-    <Screen>
-      <Stack gap="sm">
-        <Text variant="heading">{STRINGS.hostLobby.title}</Text>
-        <Text color="textSecondary">{STRINGS.hostLobby.placeholder}</Text>
+    <Screen scroll>
+      <Stack gap="xl">
+        <ScreenHeader
+          title={STRINGS.hostLobby.title}
+          backLabel={STRINGS.common.back}
+          onBack={actions.goBack}
+        />
+        <ConnectionStatusPill status={state.status} />
+        <HostLobbyBody
+          view={state.view}
+          isStarting={state.isStarting}
+          isStopping={state.isStopping}
+          onStart={actions.start}
+          onStop={actions.stop}
+        />
       </Stack>
     </Screen>
   );
