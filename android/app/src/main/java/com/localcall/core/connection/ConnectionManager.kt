@@ -8,7 +8,6 @@ import com.localcall.core.common.LogArea
 import com.localcall.core.common.LoggerFactory
 import com.localcall.core.signaling.SignalingCodec
 import com.localcall.core.signaling.SignalingMessage
-import java.util.UUID
 
 /**
  * Owns the link between the two phones: hosting a room, or joining one.
@@ -27,14 +26,15 @@ class ConnectionManager(
     codec: SignalingCodec,
     private val addressResolver: LocalAddressResolver,
     private val roomIdPolicy: RoomIdPolicy,
+    private val networkBinder: LocalNetworkBinder,
     loggerFactory: LoggerFactory,
 ) : PeerChannel {
 
     private val logger = loggerFactory.create(LogArea.CONNECTION)
-    private val sessionContext = SessionContext(callThread, codec, logger)
+    private val sessionContext = SessionContext(callThread, codec, logger, networkBinder)
     private val store = ConnectionStateStore(logger)
     private var hostSession: HostSession? = null
-    private var clientSession: ClientSession? = null
+    private var clientLink: ClientLink? = null
     private var callMessageHandler: CallMessageHandler? = null
 
     override val snapshot: ConnectionSnapshot
@@ -46,7 +46,7 @@ class ConnectionManager(
 
     override fun send(message: SignalingMessage.CallMessage): Boolean {
         callThread.checkOnThread()
-        return hostSession?.send(message) ?: clientSession?.send(message) ?: false
+        return hostSession?.send(message) ?: clientLink?.send(message) ?: false
     }
 
     override fun setCallMessageHandler(handler: CallMessageHandler?) {
@@ -60,6 +60,7 @@ class ConnectionManager(
             ?: throw AppError(ErrorCode.NO_NETWORK, "This phone has no local network address")
         val roomId = roomIdPolicy.generate()
         val port = Config.DEFAULT_SIGNALING_PORT
+        networkBinder.bindToNetworkOf(address)
         store.update {
             ConnectionSnapshot.INITIAL.copy(
                 role = ConnectionRole.HOST,
@@ -94,9 +95,7 @@ class ConnectionManager(
                 port = target.port,
             )
         }
-        // One ID for the whole connection, so the Host can recognise us after a reconnection.
-        val peerId = UUID.randomUUID().toString()
-        clientSession = ClientSession(target, peerId, sessionContext, clientEvents).also { it.start() }
+        clientLink = ClientLink(target, sessionContext, clientEvents).also { it.start() }
     }
 
     /** Safe to call when nothing is running. */
@@ -131,8 +130,9 @@ class ConnectionManager(
     private fun releaseSessions() {
         hostSession?.release()
         hostSession = null
-        clientSession?.release()
-        clientSession = null
+        clientLink?.release()
+        clientLink = null
+        networkBinder.unbind()
     }
 
     private fun fail(code: ErrorCode) {
@@ -151,7 +151,13 @@ class ConnectionManager(
         }
 
         override fun onClientJoined() {
+            // Bound again: after Wi-Fi returned, Android has a new network object.
+            snapshot.hostAddress?.let { networkBinder.bindToNetworkOf(it) }
             store.update { it.copy(status = ConnectionStatus.CONNECTED, peerConnected = true) }
+        }
+
+        override fun onClientLost() {
+            store.update { it.copy(status = ConnectionStatus.RECONNECTING, peerConnected = false) }
         }
 
         override fun onClientLeft() {
@@ -163,9 +169,13 @@ class ConnectionManager(
         }
     }
 
-    private val clientEvents = object : ClientSessionEvents {
+    private val clientEvents = object : ClientLinkEvents {
         override fun onJoined() {
             store.update { it.copy(status = ConnectionStatus.CONNECTED, peerConnected = true) }
+        }
+
+        override fun onReconnecting() {
+            store.update { it.copy(status = ConnectionStatus.RECONNECTING, peerConnected = false) }
         }
 
         override fun onFailed(code: ErrorCode) {

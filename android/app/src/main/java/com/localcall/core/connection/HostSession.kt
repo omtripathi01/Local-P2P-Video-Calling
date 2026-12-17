@@ -1,5 +1,6 @@
 package com.localcall.core.connection
 
+import com.localcall.core.common.Config
 import com.localcall.core.common.Releasable
 import com.localcall.core.signaling.DecodeResult
 import com.localcall.core.signaling.JoinRejectReason
@@ -7,6 +8,7 @@ import com.localcall.core.signaling.SignalingMessage
 import com.localcall.core.signaling.SignalingPeer
 import com.localcall.core.signaling.SignalingServer
 import com.localcall.core.signaling.SignalingServerListener
+import kotlinx.coroutines.Job
 
 /** What a [HostSession] reports. Always called on the call thread. */
 interface HostSessionEvents {
@@ -16,6 +18,10 @@ interface HostSessionEvents {
 
     fun onClientJoined()
 
+    /** The Client's link dropped without a goodbye. Its place is kept for a while. */
+    fun onClientLost()
+
+    /** The room is empty: the Client left on purpose, or did not come back in time. */
     fun onClientLeft()
 
     /** A call message from the Client that is in the room. */
@@ -27,6 +33,10 @@ interface HostSessionEvents {
  *
  * The room rules live here: the right room ID, the right protocol version, and one
  * Client at a time.
+ *
+ * A Client whose link drops without a goodbye is "absent", not gone: its place is
+ * kept for [Config.RECONNECT_WINDOW_MS]. When it joins again with the same peer ID,
+ * it gets its place back and a running call can continue.
  */
 internal class HostSession(
     private val roomId: String,
@@ -41,6 +51,10 @@ internal class HostSession(
     private val logger = context.logger
     private val server = SignalingServer(port, this, logger)
     private var member: Member? = null
+
+    /** The Client whose link dropped and who may still come back. */
+    private var absentPeerId: String? = null
+    private var absenceTimer: Job? = null
     private var released = false
 
     fun start() {
@@ -62,6 +76,7 @@ internal class HostSession(
         // Tells the Client that the room closed on purpose, so it does not try to reconnect.
         member?.peer?.send(context.codec.encode(SignalingMessage.Leave))
         member = null
+        endAbsence()
         server.release()
     }
 
@@ -76,7 +91,8 @@ internal class HostSession(
     override fun onClientMessage(client: SignalingPeer, text: String) =
         onCallThread { handleMessage(client, text) }
 
-    override fun onClientDisconnected(client: SignalingPeer) = onCallThread { handleGone(client) }
+    override fun onClientDisconnected(client: SignalingPeer) =
+        onCallThread { handleGone(client, onPurpose = false) }
 
     private fun onCallThread(task: () -> Unit) {
         context.callThread.post {
@@ -99,7 +115,7 @@ internal class HostSession(
         when (message) {
             is SignalingMessage.Join -> handleJoin(client, message)
             SignalingMessage.Leave -> {
-                handleGone(client)
+                handleGone(client, onPurpose = true)
                 client.close()
             }
             is SignalingMessage.CallMessage -> {
@@ -120,7 +136,7 @@ internal class HostSession(
         val current = member
         when {
             join.roomId != roomId -> reject(client, JoinRejectReason.ROOM_NOT_FOUND)
-            current == null -> admit(client, join.peerId, resumed = false)
+            current == null -> admitToEmptyRoom(client, join.peerId)
             // The same phone on a new socket: its old link broke and it came back.
             current.peerId == join.peerId -> {
                 if (current.peer !== client) {
@@ -129,6 +145,20 @@ internal class HostSession(
                 admit(client, join.peerId, resumed = true)
             }
             else -> reject(client, JoinRejectReason.ROOM_FULL)
+        }
+    }
+
+    private fun admitToEmptyRoom(client: SignalingPeer, peerId: String) {
+        val absent = absentPeerId
+        endAbsence()
+        when (absent) {
+            null -> admit(client, peerId, resumed = false)
+            peerId -> admit(client, peerId, resumed = true)
+            else -> {
+                // Another phone takes the place. What the absent phone had here is over.
+                events.onClientLeft()
+                admit(client, peerId, resumed = false)
+            }
         }
     }
 
@@ -144,11 +174,30 @@ internal class HostSession(
         client.close()
     }
 
-    private fun handleGone(client: SignalingPeer) {
+    private fun handleGone(client: SignalingPeer, onPurpose: Boolean) {
+        val current = member
         // A socket that never joined, or an old socket of a rejoined Client, changes nothing.
-        if (member?.peer === client) {
-            member = null
-            events.onClientLeft()
+        if (current?.peer !== client) {
+            return
         }
+        member = null
+        if (onPurpose) {
+            events.onClientLeft()
+            return
+        }
+        absentPeerId = current.peerId
+        absenceTimer = context.callThread.postDelayed(Config.RECONNECT_WINDOW_MS) {
+            if (!released) {
+                absentPeerId = null
+                events.onClientLeft()
+            }
+        }
+        events.onClientLost()
+    }
+
+    private fun endAbsence() {
+        absenceTimer?.cancel()
+        absenceTimer = null
+        absentPeerId = null
     }
 }

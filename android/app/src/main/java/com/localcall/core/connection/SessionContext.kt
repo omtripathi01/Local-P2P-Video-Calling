@@ -9,4 +9,5 @@ data class SessionContext(
     val callThread: CallThread,
     val codec: SignalingCodec,
     val logger: Logger,
+    val networkBinder: LocalNetworkBinder,
 )

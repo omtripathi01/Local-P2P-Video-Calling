@@ -12,6 +12,7 @@ import com.localcall.core.common.LoggerFactory
 import com.localcall.core.connection.ConnectionManager
 import com.localcall.core.connection.HostTargetParser
 import com.localcall.core.connection.LocalAddressResolver
+import com.localcall.core.connection.LocalNetworkBinder
 import com.localcall.core.connection.RoomIdPolicy
 import com.localcall.core.signaling.SignalingCodec
 import com.localcall.core.webrtc.MediaDependencies
@@ -44,6 +45,7 @@ class AppContainer(context: Context) {
         codec = SignalingCodec(),
         addressResolver = LocalAddressResolver(loggerFactory.create(LogArea.CONNECTION)),
         roomIdPolicy = roomIdPolicy,
+        networkBinder = LocalNetworkBinder(appContext, loggerFactory.create(LogArea.CONNECTION)),
         loggerFactory = loggerFactory,
     )
 
