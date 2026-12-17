@@ -4,6 +4,7 @@ import { StyleSheet } from 'react-native';
 import { CallControls } from '@/features/call/components/CallControls';
 import { CallStatusLabel } from '@/features/call/components/CallStatusLabel';
 import { VideoStage } from '@/features/call/components/VideoStage';
+import type { MediaActions } from '@/features/call/hooks/useCallActions';
 import type { OutgoingCallView } from '@/features/call/store/call.selectors';
 import { STRINGS } from '@/shared/constants';
 import { spacing } from '@/shared/theme';
@@ -12,6 +13,7 @@ import { Stack } from '@/shared/ui';
 export interface OutgoingCallPanelProps {
   readonly view: OutgoingCallView;
   readonly isCancelling: boolean;
+  readonly media: MediaActions;
   readonly onCancel: () => void;
 }
 
@@ -22,6 +24,7 @@ export interface OutgoingCallPanelProps {
 export function OutgoingCallPanel({
   view,
   isCancelling,
+  media,
   onCancel,
 }: OutgoingCallPanelProps): ReactElement {
   return (
@@ -33,7 +36,14 @@ export function OutgoingCallPanel({
         placeholderLabel={STRINGS.call.localCameraOff}
       />
       <CallStatusLabel label={STRINGS.call.outgoingTitle} detail={STRINGS.call.outgoingSubtitle} />
-      <CallControls endLabel={STRINGS.call.cancel} isEnding={isCancelling} onEnd={onCancel} />
+      <CallControls
+        endLabel={STRINGS.call.cancel}
+        isEnding={isCancelling}
+        isMicrophoneEnabled={view.isMicrophoneEnabled}
+        isCameraEnabled={view.isCameraEnabled}
+        media={media}
+        onEnd={onCancel}
+      />
     </Stack>
   );
 }

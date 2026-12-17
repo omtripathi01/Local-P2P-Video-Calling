@@ -74,6 +74,14 @@ export const STRINGS = {
     },
     localCameraOff: 'Your camera is off',
     remoteCameraOff: 'The other camera is off',
+    remoteMicrophoneOff: 'The other phone is muted',
+    controls: {
+      mute: 'Mute',
+      unmute: 'Unmute',
+      cameraOff: 'Camera off',
+      cameraOn: 'Camera on',
+      switchCamera: 'Flip',
+    },
     endReasons: {
       remoteHangup: 'The other phone ended the call.',
       declined: 'The other phone declined the call.',

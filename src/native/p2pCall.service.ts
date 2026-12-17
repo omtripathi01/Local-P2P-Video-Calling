@@ -79,3 +79,26 @@ export function endCall(): Promise<void> {
 
   return NativeP2PCall.endCall();
 }
+
+/**
+ * The three media commands do not return the new value. Kotlin publishes it in the
+ * next call snapshot, so the button shows what the phone really does, not what was
+ * asked for.
+ */
+export function toggleMicrophone(): Promise<void> {
+  log.debug('command: toggleMicrophone');
+
+  return NativeP2PCall.toggleMicrophone();
+}
+
+export function toggleCamera(): Promise<void> {
+  log.debug('command: toggleCamera');
+
+  return NativeP2PCall.toggleCamera();
+}
+
+export function switchCamera(): Promise<void> {
+  log.debug('command: switchCamera');
+
+  return NativeP2PCall.switchCamera();
+}

@@ -24,6 +24,9 @@ export {
   startLocalServer,
   startVideoCall,
   stopLocalServer,
+  switchCamera,
+  toggleCamera,
+  toggleMicrophone,
 } from '@/native/p2pCall.service';
 export { RTCVideoView } from '@/native/RTCVideoView';
 export type { RTCVideoViewProps, VideoObjectFit, VideoStreamType } from '@/native/RTCVideoView';

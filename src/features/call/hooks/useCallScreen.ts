@@ -2,6 +2,7 @@ import { useShallow } from 'zustand/react/shallow';
 
 import { useBlockHardwareBack } from '@/features/call/hooks/useBlockHardwareBack';
 import { useCallActions } from '@/features/call/hooks/useCallActions';
+import type { MediaActions } from '@/features/call/hooks/useCallActions';
 import { selectCallView } from '@/features/call/store/call.selectors';
 import type { CallView } from '@/features/call/store/call.selectors';
 import { useCallStore } from '@/features/call/store/call.store';
@@ -19,6 +20,7 @@ export interface CallScreenActions {
   readonly reject: () => void;
   readonly end: () => void;
   readonly openSettings: () => void;
+  readonly media: MediaActions;
 }
 
 export interface CallScreenModel {
@@ -36,10 +38,10 @@ export interface CallScreenModel {
 export function useCallScreen(): CallScreenModel {
   useBlockHardwareBack();
   const view = useCallStore(useShallow(selectCallView));
-  const { accept, reject, end, openSettings, ...flags } = useCallActions();
+  const { accept, reject, end, openSettings, media, ...flags } = useCallActions();
 
   return {
     state: { view, ...flags },
-    actions: { accept, reject, end, openSettings },
+    actions: { accept, reject, end, openSettings, media },
   };
 }
