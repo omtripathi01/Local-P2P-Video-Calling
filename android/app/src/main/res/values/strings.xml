@@ -1,7 +1,33 @@
 <resources>
     <string name="app_name">LocalCall</string>
-    <string name="call_notification_channel">Calls</string>
-    <string name="call_notification_title">Call in progress</string>
-    <string name="call_notification_text">Tap to return to the call.</string>
-    <string name="call_notification_end">End call</string>
+
+    <!-- Notification channels: the names the user sees in Android's settings. -->
+    <string name="notification_channel_session">Room and call status</string>
+    <string name="notification_channel_incoming">Incoming calls</string>
+    <string name="notification_channel_messages">Messages</string>
+
+    <string name="notification_open_app">Tap to open the app.</string>
+
+    <!-- The room. %1$s is the room code. -->
+    <string name="room_notification_open">Room %1$s is open</string>
+    <string name="room_notification_waiting">Waiting for the other phone.</string>
+    <string name="room_notification_joining">Joining room %1$s</string>
+    <string name="room_notification_connected">Connected to room %1$s</string>
+    <string name="room_notification_reconnecting">Reconnecting to room %1$s</string>
+    <string name="room_notification_leave">Leave room</string>
+
+    <!-- A call. The other phone has no name, so the room code stands in for the caller. -->
+    <string name="session_peer_name">Room %1$s</string>
+    <string name="session_peer_unknown">Other phone</string>
+    <string name="session_call_incoming">Incoming video call</string>
+    <string name="session_call_calling">Calling…</string>
+    <string name="session_call_connecting">Connecting…</string>
+    <string name="session_call_active">Video call in progress</string>
+    <string name="session_call_reconnecting">Reconnecting…</string>
+
+    <!-- A chat message. %d is the number of messages not read yet. -->
+    <plurals name="message_notification_title">
+        <item quantity="one">New message</item>
+        <item quantity="other">%d new messages</item>
+    </plurals>
 </resources>

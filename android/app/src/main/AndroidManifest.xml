@@ -9,12 +9,26 @@
     <!-- Call audio mode and loudspeaker routing. -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
-    <!-- The call service: keeps camera and microphone open while the app is not on screen. -->
+    <!--
+      The session service: keeps the room reachable, and camera and microphone open,
+      while the app is not on screen. Android wants one permission per kind of work.
+    -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
-    <!-- The "call in progress" notification of that service (asked from Android 13). -->
+    <!--
+      For the "connected device" kind, Android 14 also asks for one permission from a
+      fixed list that shows the app really talks to another device. This is the one
+      that fits a session on the local Wi-Fi network. It is granted at install.
+    -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <!-- The notifications of the room, of a call and of a chat message (asked from Android 13). -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- An incoming call opens the app over the lock screen. -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <!-- An incoming call vibrates, as a phone call does. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <uses-feature android:name="android.hardware.camera.any" android:required="true" />
     <uses-feature android:name="android.hardware.microphone" android:required="true" />
@@ -42,9 +56,10 @@
         </intent-filter>
       </activity>
 
+      <!-- Not exported: only this app, and the buttons of its own notifications, may start it. -->
       <service
-        android:name=".service.CallForegroundService"
+        android:name=".service.SessionForegroundService"
         android:exported="false"
-        android:foregroundServiceType="camera|microphone" />
+        android:foregroundServiceType="connectedDevice|camera|microphone" />
     </application>
 </manifest>

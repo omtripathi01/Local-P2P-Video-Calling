@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import com.localcall.core.audio.AudioRouter
+import com.localcall.core.audio.IncomingCallAlert
 import com.localcall.core.call.CallDependencies
 import com.localcall.core.call.CallManager
 import com.localcall.core.call.MediaPermissionChecker
@@ -23,7 +24,11 @@ import com.localcall.core.webrtc.MediaDependencies
 import com.localcall.core.webrtc.VideoRouter
 import com.localcall.core.webrtc.WebRtcEngine
 import com.localcall.core.webrtc.WebRtcMediaSessionFactory
-import com.localcall.service.CallServiceController
+import com.localcall.service.MessageNotifier
+import com.localcall.service.NotificationChannels
+import com.localcall.service.SessionIntents
+import com.localcall.service.SessionNotifications
+import com.localcall.service.SessionServiceController
 
 /**
  * The composition root of the native side.
@@ -87,15 +92,48 @@ class AppContainer(context: Context) {
     /** The text chat of the room. It uses the same link as the call. */
     val chatManager: ChatManager = ChatManager(callThread, connectionManager, loggerFactory)
 
-    init {
-        // Runs the call service while a call has the camera or the microphone open.
-        // It registers itself as a listener of the call, which keeps it alive.
-        CallServiceController(appContext, callThread, callManager, loggerFactory.create(LogArea.SERVICE))
+    /** Knows whether the app is on screen. The call, the service and the chat notifier ask it. */
+    val appVisibility: AppVisibilityMonitor = AppVisibilityMonitor()
 
+    private val notificationChannels = NotificationChannels(appContext)
+
+    private val sessionIntents = SessionIntents(appContext)
+
+    /** Builds every notification of a session. The foreground service reads it from here. */
+    val sessionNotifications: SessionNotifications =
+        SessionNotifications(appContext, notificationChannels, sessionIntents)
+
+    private val incomingCallAlert = IncomingCallAlert(appContext, loggerFactory.create(LogArea.AUDIO))
+
+    init {
         // Tells the call when the app leaves the screen and when it returns.
-        AppVisibilityMonitor { visible ->
+        appVisibility.addListener { visible ->
             callThread.post { callManager.onAppVisibilityChanged(visible) }
-        }.register(appContext as Application)
+        }
+        appVisibility.register(appContext as Application)
+
+        // Runs the foreground service while a room is open or a call exists, and rings
+        // for an incoming call. It registers itself as a listener, which keeps it alive.
+        SessionServiceController(
+            appContext,
+            callThread,
+            connectionManager,
+            callManager,
+            appVisibility,
+            incomingCallAlert,
+            loggerFactory.create(LogArea.SERVICE),
+        )
+
+        // Shows a notification for a chat message that arrives while the app is not on screen.
+        MessageNotifier(
+            appContext,
+            callThread,
+            chatManager,
+            appVisibility,
+            notificationChannels,
+            sessionIntents,
+            loggerFactory.create(LogArea.SERVICE),
+        )
     }
 }
 
