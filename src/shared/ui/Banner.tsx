@@ -1,10 +1,12 @@
 import type { ReactElement } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Animated, StyleSheet, View } from 'react-native';
 import type { ViewStyle } from 'react-native';
 
-import { colors, radius, spacing } from '@/shared/theme';
-import type { ColorToken } from '@/shared/theme';
+import { useAppear } from '@/shared/motion';
+import { colors, motion, radius, spacing, tones } from '@/shared/theme';
 import { Button } from '@/shared/ui/Button';
+import { Icon } from '@/shared/ui/Icon';
+import type { IconName } from '@/shared/ui/Icon';
 import { Text } from '@/shared/ui/Text';
 
 export type BannerTone = 'neutral' | 'success' | 'warning' | 'danger';
@@ -17,41 +19,50 @@ export interface BannerProps {
   readonly onAction?: () => void;
 }
 
-const TONE_COLOR = {
-  neutral: 'textSecondary',
-  success: 'success',
-  warning: 'warning',
-  danger: 'danger',
-} as const satisfies Record<BannerTone, ColorToken>;
-
-const ACCENT_WIDTH = spacing.xs;
+/** The icon repeats what the colour says, for people who cannot tell the colours apart. */
+const TONE_ICON = {
+  neutral: 'info',
+  success: 'check',
+  warning: 'alert',
+  danger: 'alert',
+} as const satisfies Record<BannerTone, IconName>;
 
 /**
  * A message that stays on the screen, with an optional action. It is used for a state
  * of the screen (failed, connected). A toast is for a passing event.
  */
 export function Banner({ tone, message, actionLabel, onAction }: BannerProps): ReactElement {
-  const accentStyle: ViewStyle = { borderLeftColor: colors[TONE_COLOR[tone]] };
+  const { foreground, muted } = tones[tone];
+  const toneStyle: ViewStyle = { backgroundColor: colors[muted] };
+  const appearStyle = useAppear({ from: 'top', distance: motion.distance.sm });
 
   return (
-    <View style={[styles.banner, accentStyle]} accessibilityRole="alert">
-      <Text>{message}</Text>
+    <Animated.View style={[styles.banner, toneStyle, appearStyle]} accessibilityRole="alert">
+      <View style={styles.message}>
+        <Icon name={TONE_ICON[tone]} size="sm" color={foreground} />
+        <Text style={styles.text}>{message}</Text>
+      </View>
       {actionLabel !== undefined && onAction !== undefined ? (
         <View style={styles.action}>
           <Button label={actionLabel} variant="secondary" onPress={onAction} />
         </View>
       ) : null}
-    </View>
+    </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
   banner: {
-    backgroundColor: colors.surface,
-    borderLeftWidth: ACCENT_WIDTH,
-    borderRadius: radius.sm,
+    borderRadius: radius.md,
     gap: spacing.md,
     padding: spacing.md,
+  },
+  message: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+  },
+  text: {
+    flex: 1,
   },
   action: {
     alignItems: 'flex-start',
