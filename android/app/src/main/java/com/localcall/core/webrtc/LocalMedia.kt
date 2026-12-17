@@ -47,6 +47,8 @@ internal class LocalMedia(
     var audioTrack: AudioTrack? = null
         private set
 
+    private var cameraOpen = false
+
     /** Written on the call thread only: by [start], and by the owner after a camera switch. */
     var isFrontCamera: Boolean = true
 
@@ -70,6 +72,7 @@ internal class LocalMedia(
         val camera = enumerator.createCapturer(name, cameraEvents).also { capturer = it }
         camera.initialize(helper, context, source.capturerObserver)
         camera.startCapture(Config.VIDEO_WIDTH, Config.VIDEO_HEIGHT, Config.VIDEO_FPS)
+        cameraOpen = true
         videoTrack = factory.createVideoTrack(VIDEO_TRACK_ID, source)
 
         val microphone = factory.createAudioSource(MediaConstraints()).also { audioSource = it }
@@ -86,6 +89,10 @@ internal class LocalMedia(
      */
     fun setCameraEnabled(enabled: Boolean) {
         val camera = capturer ?: return
+        if (enabled == cameraOpen) {
+            return
+        }
+        cameraOpen = enabled
         videoTrack?.setEnabled(enabled)
         if (enabled) {
             camera.startCapture(Config.VIDEO_WIDTH, Config.VIDEO_HEIGHT, Config.VIDEO_FPS)

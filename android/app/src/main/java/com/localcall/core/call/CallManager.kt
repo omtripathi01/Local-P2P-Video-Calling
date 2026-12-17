@@ -46,7 +46,7 @@ class CallManager(dependencies: CallDependencies) {
             if (snapshot.status == CallStatus.CONNECTING || snapshot.status == CallStatus.RECONNECTING) {
                 store.update { it.copy(status = CallStatus.ACTIVE) }
                 // Both phones state their microphone and camera once the path is up.
-                sendMediaState()
+                controls.announce()
             }
         }
 
@@ -68,6 +68,7 @@ class CallManager(dependencies: CallDependencies) {
     }
 
     private val negotiation = CallNegotiation(channel, mediaPathEvents) { snapshot.callId }
+    private val controls = LocalMediaControls(store, channel) { media }
 
     val snapshot: CallSnapshot
         get() = store.snapshot
@@ -76,6 +77,7 @@ class CallManager(dependencies: CallDependencies) {
         callThread.post {
             channel.setCallMessageHandler(::onMessage)
             channel.addListener(::onConnectionChanged)
+            audioRouter.setInterruptionListener(controls::onAudioInterrupted)
         }
     }
 
@@ -146,24 +148,28 @@ class CallManager(dependencies: CallDependencies) {
     }
 
     fun toggleMicrophone() {
-        val session = requireLocalMedia()
-        val enabled = !snapshot.microphoneEnabled
-        session.setMicrophoneEnabled(enabled)
-        store.update { it.copy(microphoneEnabled = enabled) }
-        sendMediaState()
+        callThread.checkOnThread()
+        controls.toggleMicrophone()
     }
 
     fun toggleCamera() {
-        val session = requireLocalMedia()
-        val enabled = !snapshot.cameraEnabled
-        session.setCameraEnabled(enabled)
-        store.update { it.copy(cameraEnabled = enabled) }
-        sendMediaState()
+        callThread.checkOnThread()
+        controls.toggleCamera()
     }
 
     /** The result arrives as a new snapshot with `frontCamera` changed. */
     fun switchCamera() {
-        requireLocalMedia().switchCamera()
+        callThread.checkOnThread()
+        controls.switchCamera()
+    }
+
+    /**
+     * The app went to the background or came back. In the background the camera is
+     * closed and the call goes on with sound only.
+     */
+    fun onAppVisibilityChanged(visible: Boolean) {
+        callThread.checkOnThread()
+        controls.onAppVisibilityChanged(visible)
     }
 
     private fun onMessage(message: SignalingMessage.CallMessage) {
@@ -293,7 +299,7 @@ class CallManager(dependencies: CallDependencies) {
         if (media == null) {
             return
         }
-        sendMediaState()
+        controls.announce()
         restartMediaPath()
     }
 
@@ -338,20 +344,10 @@ class CallManager(dependencies: CallDependencies) {
         store.update { CallSnapshot.INITIAL }
     }
 
-    private fun sendMediaState() {
-        val current = snapshot
-        val callId = current.callId ?: return
-        channel.send(SignalingMessage.MediaState(callId, current.microphoneEnabled, current.cameraEnabled))
-    }
-
-    private fun requireLocalMedia(): MediaSession {
-        callThread.checkOnThread()
-        return media ?: throw AppError(ErrorCode.INVALID_STATE, "There is no call")
-    }
-
     private fun releaseCall() {
         media?.release()
         media = null
         audioRouter.deactivate()
+        controls.reset()
     }
 }

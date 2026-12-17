@@ -1,5 +1,6 @@
 package com.localcall.di
 
+import android.app.Application
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import com.localcall.core.audio.AudioRouter
@@ -14,6 +15,7 @@ import com.localcall.core.connection.HostTargetParser
 import com.localcall.core.connection.LocalAddressResolver
 import com.localcall.core.connection.LocalNetworkBinder
 import com.localcall.core.connection.RoomIdPolicy
+import com.localcall.core.lifecycle.AppVisibilityMonitor
 import com.localcall.core.signaling.SignalingCodec
 import com.localcall.core.webrtc.MediaDependencies
 import com.localcall.core.webrtc.VideoRouter
@@ -70,11 +72,18 @@ class AppContainer(context: Context) {
             mediaFactory = WebRtcMediaSessionFactory(
                 MediaDependencies(appContext, lazyWebRtcEngine, videoRouter, callThread, loggerFactory),
             ),
-            audioRouter = AudioRouter(appContext, loggerFactory.create(LogArea.AUDIO)),
+            audioRouter = AudioRouter(appContext, callThread, loggerFactory.create(LogArea.AUDIO)),
             permissions = MediaPermissionChecker(appContext),
             loggerFactory = loggerFactory,
         ),
     )
+
+    init {
+        // Tells the call when the app leaves the screen and when it returns.
+        AppVisibilityMonitor { visible ->
+            callThread.post { callManager.onAppVisibilityChanged(visible) }
+        }.register(appContext as Application)
+    }
 }
 
 private fun Context.isDebuggable(): Boolean =
