@@ -1,68 +1,77 @@
 import type { ReactElement } from 'react';
+import { Animated, StyleSheet } from 'react-native';
 
-import { CallControlButton } from '@/features/call/components/CallControlButton';
+import { CallControlBar } from '@/features/call/components/CallControlBar';
+import { ReactionPicker } from '@/features/call/components/ReactionPicker';
 import type { MediaActions } from '@/features/call/hooks/useCallActions';
+import type { InCallPanelModel } from '@/features/call/hooks/useInCallPanel';
+import type { InCallView } from '@/features/call/store/call.selectors';
 import { STRINGS } from '@/shared/constants';
-import { Button, Stack } from '@/shared/ui';
+import { spacing } from '@/shared/theme';
+import { IconButton } from '@/shared/ui';
 
 export interface CallControlsProps {
-  /** "End call" during a call, "Cancel" while it still rings. */
-  readonly endLabel: string;
-  readonly isEnding: boolean;
-  /** The state of this phone as Kotlin reports it. The buttons hold no state of their own. */
-  readonly isMicrophoneEnabled: boolean;
-  readonly isCameraEnabled: boolean;
+  readonly view: InCallView;
   readonly media: MediaActions;
+  readonly isEnding: boolean;
   readonly onEnd: () => void;
+  readonly panel: InCallPanelModel;
 }
 
 /**
- * The controls at the bottom of the call screen: microphone, camera and camera
- * switch as one row of equal buttons, and the red button that ends the call on a
- * line of its own, so it is not hit by mistake.
+ * Everything at the bottom of a running call: the reaction picker while it is
+ * open, the bar with the everyday controls, and the red button that ends the
+ * call. The red button is the largest and stands alone under the bar, so it is
+ * easy to find and hard to hit by mistake.
  *
- * Each toggle is labelled with what a press will do ("Mute" while the microphone
- * is on). A control whose device is off is drawn filled, so it stands out as the
- * thing to undo.
+ * The block fades and slides away with the other bars. While it is hidden it
+ * takes no touches and a screen reader does not find its buttons.
  */
 export function CallControls({
-  endLabel,
-  isEnding,
-  isMicrophoneEnabled,
-  isCameraEnabled,
+  view,
   media,
+  isEnding,
   onEnd,
+  panel,
 }: CallControlsProps): ReactElement {
-  const { controls } = STRINGS.call;
+  const { controls, reactions, chat } = panel;
 
   return (
-    <Stack gap="lg">
-      <Stack direction="row" gap="sm">
-        <CallControlButton
-          label={isMicrophoneEnabled ? controls.mute : controls.unmute}
-          isOn={isMicrophoneEnabled}
-          onPress={media.toggleMicrophone}
-        />
-        <CallControlButton
-          label={isCameraEnabled ? controls.cameraOff : controls.cameraOn}
-          isOn={isCameraEnabled}
-          onPress={media.toggleCamera}
-        />
-        {/* There is nothing to switch while the camera is closed. */}
-        <CallControlButton
-          label={controls.switchCamera}
-          disabled={!isCameraEnabled}
-          onPress={media.switchCamera}
-        />
-      </Stack>
-      <Button
-        label={endLabel}
+    <Animated.View
+      style={[styles.controls, controls.motion.controlsStyle]}
+      // "box-none": the gaps between the buttons let a tap through to the video.
+      pointerEvents={controls.isVisible ? 'box-none' : 'none'}
+      importantForAccessibility={controls.isVisible ? 'auto' : 'no-hide-descendants'}
+      // Any touch on a control is a sign that the user still needs the controls.
+      onTouchStart={controls.onTouch}
+    >
+      {reactions.isPickerOpen ? <ReactionPicker onPick={reactions.onPick} /> : null}
+      <CallControlBar
+        isMicrophoneEnabled={view.isMicrophoneEnabled}
+        isCameraEnabled={view.isCameraEnabled}
+        media={media}
+        reactions={reactions}
+        chat={chat}
+      />
+      <IconButton
+        icon="phoneOff"
+        accessibilityLabel={STRINGS.call.end}
         variant="danger"
-        size="large"
-        fullWidth
+        size="xl"
         loading={isEnding}
         onPress={onEnd}
       />
-    </Stack>
+    </Animated.View>
   );
 }
+
+const styles = StyleSheet.create({
+  controls: {
+    alignItems: 'center',
+    bottom: spacing.lg,
+    gap: spacing.lg,
+    left: spacing.lg,
+    position: 'absolute',
+    right: spacing.lg,
+  },
+});

@@ -1,4 +1,4 @@
-import { startCallSync } from '@/features/call';
+import { startCallSync, startReactionSync } from '@/features/call';
 import { startChatSync } from '@/features/chat';
 import { startConnectionSync, startDiscoverySync } from '@/features/connection';
 import type { Unsubscribe } from '@/shared/types';
@@ -19,6 +19,7 @@ export function bootstrap(): Unsubscribe {
     startCallSync(),
     startDiscoverySync(),
     startChatSync(),
+    startReactionSync(),
   ];
   log.info('started');
 

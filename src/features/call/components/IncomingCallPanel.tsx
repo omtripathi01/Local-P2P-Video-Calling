@@ -1,8 +1,13 @@
 import type { ReactElement } from 'react';
+import { Animated, StyleSheet, View } from 'react-native';
 
+import { CallActionButton } from '@/features/call/components/CallActionButton';
+import { RingingLayout } from '@/features/call/components/RingingLayout';
+import { useAcceptBounce } from '@/features/call/hooks/useAcceptBounce';
 import { PermissionBlockedNotice } from '@/features/permissions';
 import { STRINGS } from '@/shared/constants';
-import { Button, Stack, Text } from '@/shared/ui';
+import { motion } from '@/shared/theme';
+import { Appear } from '@/shared/ui';
 
 export interface IncomingCallPanelProps {
   readonly isAccepting: boolean;
@@ -14,10 +19,16 @@ export interface IncomingCallPanelProps {
   readonly onOpenSettings: () => void;
 }
 
+/** The two buttons enter one after the other. */
+const DECLINE_DELAY = motion.staggerStep;
+const ACCEPT_DELAY = 2 * motion.staggerStep;
+
 /**
  * The ringing call on the Host: who is calling, and "accept" or "decline".
  *
  * No video is shown yet. The camera starts only after the user has accepted.
+ * Decline is on the left and accept on the right, as on the phone's own call
+ * screen. The accept button bounces until the user has chosen.
  */
 export function IncomingCallPanel({
   isAccepting,
@@ -27,39 +38,42 @@ export function IncomingCallPanel({
   onReject,
   onOpenSettings,
 }: IncomingCallPanelProps): ReactElement {
+  const bounceStyle = useAcceptBounce(!isAccepting && !isRejecting);
+
   return (
-    <Stack flex={1} gap="lg" padding="lg">
-      <Stack flex={1} gap="sm" align="center" justify="center">
-        <Text variant="title" align="center">
-          {STRINGS.call.incomingTitle}
-        </Text>
-        <Text color="textSecondary" align="center">
-          {STRINGS.call.incomingSubtitle}
-        </Text>
-      </Stack>
+    <RingingLayout title={STRINGS.call.incomingTitle} subtitle={STRINGS.call.incomingSubtitle}>
       {isPermissionBlocked ? <PermissionBlockedNotice onOpenSettings={onOpenSettings} /> : null}
-      <Stack direction="row" gap="lg">
-        <Stack flex={1}>
-          <Button
-            label={STRINGS.call.decline}
+      <View style={styles.actions}>
+        <Appear delay={DECLINE_DELAY}>
+          <CallActionButton
+            icon="phoneOff"
             variant="danger"
-            size="large"
+            label={STRINGS.call.decline}
             loading={isRejecting}
             disabled={isAccepting}
             onPress={onReject}
           />
-        </Stack>
-        <Stack flex={1}>
-          <Button
-            label={STRINGS.call.accept}
-            variant="success"
-            size="large"
-            loading={isAccepting}
-            disabled={isRejecting}
-            onPress={onAccept}
-          />
-        </Stack>
-      </Stack>
-    </Stack>
+        </Appear>
+        <Appear delay={ACCEPT_DELAY}>
+          <Animated.View style={bounceStyle}>
+            <CallActionButton
+              icon="video"
+              variant="success"
+              label={STRINGS.call.accept}
+              loading={isAccepting}
+              disabled={isRejecting}
+              onPress={onAccept}
+            />
+          </Animated.View>
+        </Appear>
+      </View>
+    </RingingLayout>
   );
 }
+
+const styles = StyleSheet.create({
+  actions: {
+    flexDirection: 'row',
+    justifyContent: 'space-evenly',
+  },
+});

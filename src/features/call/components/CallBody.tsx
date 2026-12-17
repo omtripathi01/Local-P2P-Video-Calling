@@ -31,14 +31,7 @@ export function CallBody({ state, actions }: CallBodyProps): ReactElement | null
         />
       );
     case 'outgoing':
-      return (
-        <OutgoingCallPanel
-          view={view}
-          isCancelling={state.isEnding}
-          media={actions.media}
-          onCancel={actions.end}
-        />
-      );
+      return <OutgoingCallPanel view={view} isCancelling={state.isEnding} onCancel={actions.end} />;
     case 'connecting':
     case 'active':
     case 'reconnecting':

@@ -17,6 +17,9 @@ export interface LocalPreviewProps {
  *
  * `overlay` tells the native view to draw above the large remote video. Without
  * it, Android may draw the two video surfaces in either order.
+ *
+ * The tile keeps its place and is never animated: a native video surface does
+ * not follow a transform or an opacity of its parent.
  */
 export function LocalPreview({ isCameraEnabled, isFrontCamera }: LocalPreviewProps): ReactElement {
   return (
@@ -33,7 +36,7 @@ export function LocalPreview({ isCameraEnabled, isFrontCamera }: LocalPreviewPro
 const styles = StyleSheet.create({
   preview: {
     backgroundColor: colors.surface,
-    borderColor: colors.border,
+    borderColor: colors.glassBorder,
     borderRadius: radius.sm,
     borderWidth: StyleSheet.hairlineWidth,
     height: sizes.localPreviewHeight,

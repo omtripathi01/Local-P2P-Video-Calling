@@ -1,23 +1,22 @@
 import type { ReactElement } from 'react';
+import { View } from 'react-native';
 
-import { CallStatusLabel } from '@/features/call/components/CallStatusLabel';
 import { useCallDuration } from '@/features/call/hooks/useCallDuration';
 import { STRINGS } from '@/shared/constants';
+import { Chip } from '@/shared/ui';
 import { formatDuration } from '@/shared/utils';
 
-export interface CallDurationLabelProps {
-  /** True from the moment the call is up. It stays true while the call reconnects. */
-  readonly isRunning: boolean;
-}
-
 /**
- * How long the call has lasted, as "mm:ss". Nothing is shown before the call is up.
+ * How long the call has lasted, as "mm:ss" in a chip on top of the video.
+ *
+ * Mount it when the call comes up and keep it mounted while the call reconnects:
+ * the count starts when this component appears and goes on until it is removed.
  *
  * The timer lives in this small component and not in the screen hook, so the tick
- * each second re-renders one label and not the whole call screen.
+ * each second re-renders one chip and not the whole call screen.
  */
-export function CallDurationLabel({ isRunning }: CallDurationLabelProps): ReactElement | null {
-  const seconds = useCallDuration(isRunning);
+export function CallDurationLabel(): ReactElement | null {
+  const seconds = useCallDuration(true);
 
   if (seconds === null) {
     return null;
@@ -25,10 +24,14 @@ export function CallDurationLabel({ isRunning }: CallDurationLabelProps): ReactE
   const duration = formatDuration(seconds);
 
   return (
-    <CallStatusLabel
-      label={duration}
+    <View
+      accessible
+      accessibilityRole="text"
       accessibilityLabel={`${STRINGS.call.durationLabel} ${duration}`}
-      announceChanges={false}
-    />
+      // The text changes every second. A screen reader must not read out each change.
+      accessibilityLiveRegion="none"
+    >
+      <Chip variant="onVideo" icon="clock" label={duration} />
+    </View>
   );
 }

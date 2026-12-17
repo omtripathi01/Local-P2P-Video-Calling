@@ -25,6 +25,15 @@ export const CALL_STRINGS = {
     cameraOff: 'Camera off',
     cameraOn: 'Camera on',
     switchCamera: 'Flip',
+    openReactions: 'Reactions',
+    closeReactions: 'Close reactions',
+    chat: 'Chat',
+    /** The whole video is this button: a tap on it shows or hides the controls. */
+    toggle: 'Show or hide the call controls',
+  },
+  reactions: {
+    /** Read by a screen reader before the emoji, for example "Send reaction 👍". */
+    send: 'Send reaction',
   },
   endReasons: {
     remoteHangup: 'The other phone ended the call.',
