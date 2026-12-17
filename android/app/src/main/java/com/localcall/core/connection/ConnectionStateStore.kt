@@ -1,47 +1,40 @@
 package com.localcall.core.connection
 
 import com.localcall.core.common.Logger
+import com.localcall.core.common.SnapshotStore
 
 typealias ConnectionListener = (ConnectionSnapshot) -> Unit
 
 /**
- * Holds the current [ConnectionSnapshot] and tells listeners about every change.
+ * The connection state, guarded by the state machine: a change that
+ * [ConnectionTransitions] does not allow is refused and logged.
  *
  * Used on the call thread only.
  */
 class ConnectionStateStore(private val logger: Logger) {
 
-    var snapshot: ConnectionSnapshot = ConnectionSnapshot.INITIAL
-        private set
+    private val store = SnapshotStore(ConnectionSnapshot.INITIAL)
 
-    private val listeners = mutableSetOf<ConnectionListener>()
+    val snapshot: ConnectionSnapshot
+        get() = store.snapshot
 
-    fun addListener(listener: ConnectionListener) {
-        listeners.add(listener)
-    }
+    fun addListener(listener: ConnectionListener) = store.addListener(listener)
 
-    fun removeListener(listener: ConnectionListener) {
-        listeners.remove(listener)
-    }
+    fun removeListener(listener: ConnectionListener) = store.removeListener(listener)
 
-    /**
-     * Replaces the state with the result of [change]. The revision is set here, so no
-     * caller can forget it. Returns false when the state machine refuses the change.
-     */
+    /** Replaces the state with the result of [change]. Returns false when it is refused. */
     fun update(change: (ConnectionSnapshot) -> ConnectionSnapshot): Boolean {
-        val current = snapshot
-        val next = change(current).copy(revision = current.revision + 1)
-        if (!ConnectionTransitions.isAllowed(current.status, next.status)) {
-            logger.warn("Refused transition ${current.status} -> ${next.status}")
+        val current = store.snapshot
+        val candidate = change(current)
+        if (!ConnectionTransitions.isAllowed(current.status, candidate.status)) {
+            logger.warn("Refused transition ${current.status} -> ${candidate.status}")
             return false
         }
-        snapshot = next
+        val next = store.publish(candidate)
         logger.info(
             "${current.status} -> ${next.status} " +
                 "(role=${next.role}, room=${next.roomId}, error=${next.error?.wire}, revision=${next.revision})",
         )
-        // Copy: a listener may remove itself while it is being called.
-        listeners.toList().forEach { it(next) }
         return true
     }
 }

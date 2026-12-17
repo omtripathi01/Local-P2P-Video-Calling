@@ -1,6 +1,7 @@
 package com.localcall.core.connection
 
 import com.localcall.core.common.ErrorCode
+import com.localcall.core.common.Revisioned
 
 enum class ConnectionRole { NONE, HOST, CLIENT }
 
@@ -13,8 +14,7 @@ enum class ConnectionStatus { IDLE, STARTING, LISTENING, CONNECTING, CONNECTED, 
  * again after the next one.
  */
 data class ConnectionSnapshot(
-    /** Grows by one with every change. */
-    val revision: Long,
+    override val revision: Long,
     val role: ConnectionRole,
     val status: ConnectionStatus,
     val roomId: String?,
@@ -25,7 +25,10 @@ data class ConnectionSnapshot(
     val peerConnected: Boolean,
     /** Set only while [status] is FAILED. */
     val error: ErrorCode?,
-) {
+) : Revisioned<ConnectionSnapshot> {
+
+    override fun withRevision(revision: Long): ConnectionSnapshot = copy(revision = revision)
+
     companion object {
         val INITIAL = ConnectionSnapshot(
             revision = 0,
