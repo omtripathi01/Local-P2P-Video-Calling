@@ -206,6 +206,9 @@ internal class PeerLink(
         // are enough. No STUN or TURN server is contacted.
         PeerConnection.RTCConfiguration(emptyList()).apply {
             sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
+            // Audio and video share one connection, so one set of addresses is collected
+            // and tested instead of one set for each.
+            bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE
             // Keep looking for addresses during the call, so a network that comes back
             // is found without a new negotiation.
             continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
