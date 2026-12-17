@@ -56,6 +56,7 @@ class ChatManager(
             channel.addListener(::onConnectionChanged)
             // A room may already be open when this object is created.
             peerWasConnected = channel.snapshot.peerConnected
+            followRoom(isInRoomWithPeer(channel.snapshot.status))
         }
     }
 
@@ -138,9 +139,7 @@ class ChatManager(
     }
 
     private fun onConnectionChanged(connection: ConnectionSnapshot) {
-        if (!isInRoomWithPeer(connection.status)) {
-            clear()
-        }
+        followRoom(isInRoomWithPeer(connection.status))
         val linkReturned = connection.peerConnected && !peerWasConnected
         peerWasConnected = connection.peerConnected
         if (linkReturned) {
@@ -158,13 +157,24 @@ class ChatManager(
         pending.forEach { channel.send(it.toSignal()) }
     }
 
-    private fun clear() {
+    /**
+     * Keeps the chat in step with the room. With a second phone in the room the chat is
+     * available. When the room is left the conversation ends with it.
+     */
+    private fun followRoom(inRoom: Boolean) {
         val current = snapshot
-        if (current.messages.isEmpty() && current.unreadCount == 0) {
+        val wasEmpty = current.messages.isEmpty() && current.unreadCount == 0
+        if (current.available == inRoom && (inRoom || wasEmpty)) {
             return
         }
-        logger.info("The room was left: the conversation is emptied")
-        publish(emptyList(), unreadCount = 0)
+        if (inRoom) {
+            store.publish(current.copy(available = true))
+            return
+        }
+        if (!wasEmpty) {
+            logger.info("The room was left: the conversation is emptied")
+        }
+        store.publish(current.copy(messages = emptyList(), unreadCount = 0, available = false))
     }
 
     /** The one place that changes the state. It also keeps the conversation at its size limit. */

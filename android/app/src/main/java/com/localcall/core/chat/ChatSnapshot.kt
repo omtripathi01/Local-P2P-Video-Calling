@@ -12,11 +12,16 @@ data class ChatSnapshot(
     val messages: List<ChatMessage>,
     /** Messages that arrived while the chat was not on screen. */
     val unreadCount: Int,
+    /**
+     * True while a second phone is in the room, so a message can be written. The room
+     * still stands during a short drop of the link: a message written then waits.
+     */
+    val available: Boolean,
 ) : Revisioned<ChatSnapshot> {
 
     override fun withRevision(revision: Long): ChatSnapshot = copy(revision = revision)
 
     companion object {
-        val INITIAL = ChatSnapshot(revision = 0, messages = emptyList(), unreadCount = 0)
+        val INITIAL = ChatSnapshot(revision = 0, messages = emptyList(), unreadCount = 0, available = false)
     }
 }

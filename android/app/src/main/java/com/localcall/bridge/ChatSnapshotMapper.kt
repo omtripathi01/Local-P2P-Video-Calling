@@ -15,6 +15,7 @@ internal fun ChatSnapshot.toWritableMap(): WritableMap =
         putDouble("revision", revision.toDouble())
         putArray("messages", messages.toWritableArray())
         putDouble("unreadCount", unreadCount.toDouble())
+        putBoolean("available", available)
     }
 
 private fun List<ChatMessage>.toWritableArray(): WritableArray =

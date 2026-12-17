@@ -51,6 +51,7 @@ export function toChatSnapshot(wire: ChatSnapshotWire): ChatSnapshot {
     revision: wire.revision,
     messages: toChatMessages(wire.messages),
     unreadCount: typeof wire.unreadCount === 'number' ? Math.max(0, wire.unreadCount) : 0,
+    available: wire.available === true,
   };
 }
 

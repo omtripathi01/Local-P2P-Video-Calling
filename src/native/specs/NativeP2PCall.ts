@@ -112,6 +112,8 @@ export interface ChatSnapshotWire {
   messages: ChatMessageWire[];
   /** Messages from the other phone that arrived while the chat was not open. */
   unreadCount: number;
+  /** True while a second phone is in the room, so a message can be written. */
+  available: boolean;
 }
 
 /** One emoji sent during a call. It is an event, not state: it is shown once and forgotten. */
