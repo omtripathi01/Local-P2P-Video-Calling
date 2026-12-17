@@ -120,6 +120,9 @@ dependencies {
 
     // WebSocket server (Host) and client (Client) for signaling on the local network.
     implementation("org.java-websocket:Java-WebSocket:1.6.0")
+    // WebRTC: camera capture, codecs, the peer connection and video rendering.
+    // Prebuilt from the official WebRTC source, with 16 KB page size support.
+    implementation("io.github.webrtc-sdk:android:144.7559.15")
     // Coroutines: the single "call thread" and its timers.
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
 

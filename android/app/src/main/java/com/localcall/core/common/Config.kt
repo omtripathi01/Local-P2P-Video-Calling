@@ -19,6 +19,12 @@ object Config {
     /** How long a call rings before it ends with "no answer". */
     const val RING_TIMEOUT_MS = 30_000L
 
+    /**
+     * The phone that is called waits this much longer than the caller, so that the
+     * caller's timer is the one that ends an unanswered call.
+     */
+    const val RING_TIMEOUT_GRACE_MS = 3_000L
+
     /** On a local network ICE connects in about a second. */
     const val ICE_CONNECT_TIMEOUT_MS = 15_000L
 
@@ -30,6 +36,14 @@ object Config {
 
     /** Interval of the WebSocket ping that detects a dead link. */
     const val KEEP_ALIVE_INTERVAL_SECONDS = 5
+
+    /**
+     * What the camera is asked to capture. The camera picks its closest supported
+     * format. On a local network there is bandwidth to spare for 720p.
+     */
+    const val VIDEO_WIDTH = 1280
+    const val VIDEO_HEIGHT = 720
+    const val VIDEO_FPS = 30
 
     /** Service type the Host advertises on the local network. */
     const val NSD_SERVICE_TYPE = "_localcall._tcp."
