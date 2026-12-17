@@ -1,9 +1,7 @@
 import type { ReactElement } from 'react';
-import { StyleSheet } from 'react-native';
 
 import { PermissionBlockedNotice } from '@/features/permissions';
 import { STRINGS } from '@/shared/constants';
-import { spacing } from '@/shared/theme';
 import { Button, Stack, Text } from '@/shared/ui';
 
 export interface IncomingCallPanelProps {
@@ -30,7 +28,7 @@ export function IncomingCallPanel({
   onOpenSettings,
 }: IncomingCallPanelProps): ReactElement {
   return (
-    <Stack flex={1} gap="lg" style={styles.panel}>
+    <Stack flex={1} gap="lg" padding="lg">
       <Stack flex={1} gap="sm" align="center" justify="center">
         <Text variant="title" align="center">
           {STRINGS.call.incomingTitle}
@@ -54,6 +52,7 @@ export function IncomingCallPanel({
         <Stack flex={1}>
           <Button
             label={STRINGS.call.accept}
+            variant="success"
             size="large"
             loading={isAccepting}
             disabled={isRejecting}
@@ -64,9 +63,3 @@ export function IncomingCallPanel({
     </Stack>
   );
 }
-
-const styles = StyleSheet.create({
-  panel: {
-    padding: spacing.lg,
-  },
-});
