@@ -7,6 +7,7 @@ import com.localcall.core.audio.AudioRouter
 import com.localcall.core.call.CallDependencies
 import com.localcall.core.call.CallManager
 import com.localcall.core.call.MediaPermissionChecker
+import com.localcall.core.chat.ChatManager
 import com.localcall.core.common.CallThread
 import com.localcall.core.common.LogArea
 import com.localcall.core.common.LoggerFactory
@@ -82,6 +83,9 @@ class AppContainer(context: Context) {
             loggerFactory = loggerFactory,
         ),
     )
+
+    /** The text chat of the room. It uses the same link as the call. */
+    val chatManager: ChatManager = ChatManager(callThread, connectionManager, loggerFactory)
 
     init {
         // Runs the call service while a call has the camera or the microphone open.
