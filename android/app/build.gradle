@@ -118,6 +118,11 @@ dependencies {
     // The version of react-native is set by the React Native Gradle Plugin
     implementation("com.facebook.react:react-android")
 
+    // WebSocket server (Host) and client (Client) for signaling on the local network.
+    implementation("org.java-websocket:Java-WebSocket:1.6.0")
+    // Coroutines: the single "call thread" and its timers.
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+
     if (hermesEnabled.toBoolean()) {
         implementation("com.facebook.react:hermes-android")
     } else {
