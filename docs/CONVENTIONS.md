@@ -275,7 +275,7 @@ Constants that exist in both languages (statuses and error codes) are kept in on
 | K3 | No locks and no `synchronized` in the core. Confinement replaces them. | A lock can be forgotten, and two locks can deadlock. |
 | K4 | Every coroutine runs in an owned scope. Never `GlobalScope`. | Work in an owned scope is cancelled with its owner. |
 | K5 | Every timer is a stored `Job`, cancelled when its state is left. | A forgotten timer fires into a call that has already ended. |
-| K6 | State is a `sealed interface` of immutable `data class`es. Transitions go through the pure `reduce` function. | The transition table is code that can be read and tested line by line. |
+| K6 | State is one immutable `data class` (a snapshot) with an `enum` status. The allowed changes of status are a table (`ConnectionTransitions`, `CallTransitions`), and every change goes through the state store, which refuses a change that is not in the table. | The state machine is data that can be read and tested line by line, and no code can skip it. |
 | K7 | `when` over a sealed type has no `else` at the top level. | A new state forces a new branch. |
 | K8 | Every class holding a resource implements `Releasable`. `release()` is idempotent and never throws. | Cleanup can start from several directions at once and must always finish. |
 | K9 | Release in reverse order of creation, through the single `releaseCall()` path. | Later resources depend on earlier ones. |

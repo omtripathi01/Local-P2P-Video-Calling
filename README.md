@@ -10,8 +10,8 @@ The design is complete and the app is being built milestone by milestone.
 |---|---|---|
 | M0 | Base setup: tooling, lint rules, folder structure, theme tokens, shared helpers, navigation shell | Done |
 | M1 | Bridge and signaling: native module, Host server, Client connection, room join with manual IP | Done. Checked on an emulator against a simulated peer; the two-phone check runs with M2. |
-| M2 | Call end to end: two-way video and audio, accept, reject, end | Planned |
-| M3 | Controls: mute, camera on/off, switch camera | Planned |
+| M2 | Call end to end: two-way video and audio, accept, reject, end | Built. Ringing, accept, decline, cancel, busy, timeouts, negotiation, camera and video drawing are checked on an emulator against a simulated peer. Media between two phones is checked on devices. |
+| M3 | Controls: mute, camera on/off, switch camera | Built and checked on an emulator. |
 | M4 | Reconnection: backoff, rejoin, ICE restart, timeouts | Planned |
 | M5 | Lifecycle: foreground service, audio focus, background and foreground, permissions, resource release | Planned |
 | M6 | Discovery with Android NSD | Planned |
@@ -138,6 +138,7 @@ Native Android libraries (declared in `android/app/build.gradle`):
 | Library | Version | Purpose |
 |---|---|---|
 | `org.java-websocket:Java-WebSocket` | 1.6.0 | WebSocket server inside the Host app, and the WebSocket client in the Client app. |
+| `io.github.webrtc-sdk:android` | 144.7559.15 | WebRTC: camera capture, codecs, the peer connection and video drawing. A prebuilt package of the official WebRTC source. Used with an empty ICE server list. |
 | `org.jetbrains.kotlinx:kotlinx-coroutines-android` | 1.10.2 | The single "call thread" of the native core, and its timers. |
 
 The WebRTC engine is listed here when it is added to the build (milestone M2).
