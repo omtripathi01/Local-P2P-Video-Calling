@@ -1,14 +1,21 @@
-import type { ReactElement } from 'react';
+import type { ReactElement, Ref } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
-import type { TextInputProps } from 'react-native';
+import type { TextInputInstance, TextInputProps } from 'react-native';
 
-import { colors, radius, sizes, spacing, typography } from '@/shared/theme';
+import { colors, opacity, radius, sizes, spacing, typography } from '@/shared/theme';
 import { Text } from '@/shared/ui/Text';
 
 /** The `TextInput` props a caller may set. Everything else is decided here. */
 type PassThroughProps = Pick<
   TextInputProps,
-  'placeholder' | 'keyboardType' | 'autoCapitalize' | 'maxLength' | 'editable' | 'testID'
+  | 'placeholder'
+  | 'keyboardType'
+  | 'autoCapitalize'
+  | 'maxLength'
+  | 'editable'
+  | 'returnKeyType'
+  | 'submitBehavior'
+  | 'testID'
 >;
 
 export interface TextFieldProps extends PassThroughProps {
@@ -17,10 +24,13 @@ export interface TextFieldProps extends PassThroughProps {
   readonly onChangeText: (text: string) => void;
   /** Shown under the field. The field is drawn in the error colour while it is set. */
   readonly error?: string | null;
+  /** Called when the user presses the action key of the keyboard ("next", "done"). */
+  readonly onSubmit?: () => void;
+  /** Gives a form the input itself, so it can move the focus to this field. */
+  readonly inputRef?: Ref<TextInputInstance>;
 }
 
 const BORDER_WIDTH = 1;
-const DISABLED_OPACITY = 0.5;
 
 /** A labelled single-line input. The label is always visible, so it also names the field. */
 export function TextField({
@@ -29,6 +39,8 @@ export function TextField({
   onChangeText,
   error,
   editable,
+  onSubmit,
+  inputRef,
   ...rest
 }: TextFieldProps): ReactElement {
   const hasError = typeof error === 'string' && error.length > 0;
@@ -44,6 +56,7 @@ export function TextField({
         placeholderTextColor={colors.textSecondary}
         selectionColor={colors.primary}
         {...rest}
+        ref={inputRef}
         editable={editable}
         style={[
           styles.input,
@@ -52,6 +65,7 @@ export function TextField({
         ]}
         value={value}
         onChangeText={onChangeText}
+        onSubmitEditing={onSubmit}
       />
       {hasError ? (
         <Text variant="caption" color="danger">
@@ -80,6 +94,6 @@ const styles = StyleSheet.create({
     borderColor: colors.danger,
   },
   inputDisabled: {
-    opacity: DISABLED_OPACITY,
+    opacity: opacity.disabled,
   },
 });

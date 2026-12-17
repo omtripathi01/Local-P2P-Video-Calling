@@ -9,6 +9,7 @@ import { Text } from '@/shared/ui/Text';
 import { selectToast, useToastStore } from '@/shared/ui/toast/toast.store';
 import type { ToastTone } from '@/shared/ui/toast/toast.store';
 import { useToastAutoHide } from '@/shared/ui/toast/useToastAutoHide';
+import { useKeyboardHeight } from '@/shared/ui/useKeyboardHeight';
 
 const styles = StyleSheet.create({
   host: {
@@ -48,16 +49,20 @@ const TONE_TEXT_COLOR = {
   danger: 'textInverse',
 } as const satisfies Record<ToastTone, ColorToken>;
 
-/** Mounted once at the app root. Shows the current toast above the bottom safe area. */
+/**
+ * Mounted once at the app root. Shows the current toast above the bottom safe area,
+ * and above the keyboard while it is open.
+ */
 export function ToastHost(): ReactElement | null {
   const toast = useToastStore(selectToast);
   const insets = useSafeAreaInsets();
+  const keyboardHeight = useKeyboardHeight();
   useToastAutoHide(toast);
 
   if (toast === null) {
     return null;
   }
-  const positionStyle: ViewStyle = { bottom: insets.bottom + spacing.xl };
+  const positionStyle: ViewStyle = { bottom: insets.bottom + keyboardHeight + spacing.xl };
 
   return (
     <View style={[styles.host, positionStyle]} accessibilityLiveRegion="polite">
