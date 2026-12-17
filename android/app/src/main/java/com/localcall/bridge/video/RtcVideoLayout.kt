@@ -28,6 +28,9 @@ internal class RtcVideoLayout(
 
     init {
         addView(renderer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        // A video view is only on screen during a call. While one is visible the display
+        // must not time out: a dark screen stops the activity, and that closes the camera.
+        keepScreenOn = true
     }
 
     fun setStream(next: VideoStream) {
