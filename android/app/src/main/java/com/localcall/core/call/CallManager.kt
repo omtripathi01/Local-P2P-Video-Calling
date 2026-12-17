@@ -5,8 +5,6 @@ import com.localcall.core.common.Config
 import com.localcall.core.common.ErrorCode
 import com.localcall.core.common.LogArea
 import com.localcall.core.connection.ConnectionRole
-import com.localcall.core.connection.ConnectionSnapshot
-import com.localcall.core.connection.ConnectionStatus
 import com.localcall.core.signaling.CallRejectReason
 import com.localcall.core.signaling.SignalingMessage
 import com.localcall.core.webrtc.MediaSession
@@ -18,6 +16,10 @@ import java.util.UUID
  * It is the single writer of the call state. Commands come in as method calls and throw
  * [AppError] when they are refused. Everything that happens later (the other phone
  * answers, the media connects, the link drops) is published as a new [CallSnapshot].
+ *
+ * It coordinates and delegates: [CallNegotiation] exchanges the descriptions,
+ * [CallRecovery] keeps a call through a loss, [LocalMediaControls] holds this phone's
+ * microphone and camera, [CallTimers] holds the timeouts.
  *
  * The Client is always the caller: it rings, and after the Host answers it creates the
  * offer. With fixed roles the two phones can never both make an offer at once.
@@ -36,45 +38,20 @@ class CallManager(dependencies: CallDependencies) {
     private val timers = CallTimers(callThread)
     private var media: MediaSession? = null
 
-    /** True while the signaling link to the other phone is up. */
-    private var linkUp = false
+    private val controls = LocalMediaControls(store, channel) { media }
 
-    private val mediaPathEvents = object : MediaPathEvents {
-        override fun onMediaConnected() {
-            timers.cancelConnect()
-            timers.cancelReconnect()
-            if (snapshot.status == CallStatus.CONNECTING || snapshot.status == CallStatus.RECONNECTING) {
-                store.update { it.copy(status = CallStatus.ACTIVE) }
-                // Both phones state their microphone and camera once the path is up.
-                controls.announce()
-            }
-        }
+    private val recoveryHost = object : CallRecoveryHost {
+        override val media: MediaSession?
+            get() = this@CallManager.media
 
-        override fun onMediaDisconnected() = beginReconnecting()
+        override fun hangUp(reason: CallEndReason) = this@CallManager.hangUp(reason)
 
-        override fun onMediaPathLost() {
-            beginReconnecting()
-            restartMediaPath()
-        }
-
-        override fun onMediaFailed(reason: String) {
-            logger.warn("Media failed: $reason")
-            hangUp(if (isMediaUp()) CallEndReason.CONNECTION_LOST else CallEndReason.FAILED)
-        }
-
-        /** A camera problem is no reason to end a call. The call goes on with sound. */
-        override fun onCameraUnavailable(reason: String) {
-            logger.warn("Camera not available: $reason")
-            controls.onCameraUnavailable()
-        }
-
-        override fun onCameraSwitched(frontCamera: Boolean) {
-            store.update { it.copy(frontCamera = frontCamera) }
-        }
+        override fun finish(reason: CallEndReason) = this@CallManager.finish(reason)
     }
 
-    private val negotiation = CallNegotiation(channel, mediaPathEvents) { snapshot.callId }
-    private val controls = LocalMediaControls(store, channel) { media }
+    /** Handles what happens to a call after it was set up: losses, repairs, camera trouble. */
+    private val recovery = CallRecovery(store, channel, timers, controls, logger, recoveryHost)
+    private val negotiation = CallNegotiation(channel, recovery) { snapshot.callId }
 
     val snapshot: CallSnapshot
         get() = store.snapshot
@@ -82,7 +59,7 @@ class CallManager(dependencies: CallDependencies) {
     init {
         callThread.post {
             channel.setCallMessageHandler(::onMessage)
-            channel.addListener(::onConnectionChanged)
+            channel.addListener(recovery::onConnectionChanged)
             audioRouter.setInterruptionListener(controls::onAudioInterrupted)
         }
     }
@@ -250,67 +227,6 @@ class CallManager(dependencies: CallDependencies) {
         audioRouter.activate()
         timers.startConnect { hangUp(CallEndReason.FAILED) }
     }
-
-    /**
-     * A running call whose media path stopped. The call is kept for
-     * [Config.RECONNECT_WINDOW_MS]: a short gap heals by itself, a longer one is
-     * repaired with a new path, and after the window the call ends.
-     */
-    private fun beginReconnecting() {
-        if (snapshot.status != CallStatus.ACTIVE) {
-            return
-        }
-        store.update { it.copy(status = CallStatus.RECONNECTING) }
-        timers.startReconnect(
-            onRestartDue = ::restartMediaPath,
-            onTimeout = { hangUp(CallEndReason.CONNECTION_LOST) },
-        )
-    }
-
-    /**
-     * Negotiates a new media path. Only the caller does this, as with the first offer,
-     * and only while there is a link to send the offer over.
-     */
-    private fun restartMediaPath() {
-        val isCaller = channel.snapshot.role == ConnectionRole.CLIENT
-        if (isCaller && linkUp && snapshot.status == CallStatus.RECONNECTING) {
-            logger.info("Negotiating a new media path")
-            media?.restartIce()
-        }
-    }
-
-    private fun onConnectionChanged(connection: ConnectionSnapshot) {
-        val wasUp = linkUp
-        linkUp = connection.peerConnected
-        when {
-            connection.peerConnected -> if (!wasUp) onLinkRestored()
-            connection.status == ConnectionStatus.RECONNECTING -> onLinkInterrupted()
-            // The link is gone for good: nothing can be negotiated any more.
-            else -> finish(CallEndReason.CONNECTION_LOST)
-        }
-    }
-
-    /**
-     * The signaling link dropped and is being restored. Media does not use that link, so
-     * an answered call goes on. A call that still rings cannot be answered without it.
-     */
-    private fun onLinkInterrupted() {
-        if (snapshot.status == CallStatus.OUTGOING || snapshot.status == CallStatus.INCOMING) {
-            finish(CallEndReason.CONNECTION_LOST)
-        }
-    }
-
-    /** The other phone may have missed messages while the link was down. */
-    private fun onLinkRestored() {
-        if (media == null) {
-            return
-        }
-        controls.announce()
-        restartMediaPath()
-    }
-
-    private fun isMediaUp(): Boolean =
-        snapshot.status == CallStatus.ACTIVE || snapshot.status == CallStatus.RECONNECTING
 
     private fun openLocalMedia(): MediaSession {
         val session = mediaFactory.create(negotiation)
