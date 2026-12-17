@@ -46,6 +46,15 @@ internal class LocalMediaControls(
         requireMedia().switchCamera()
     }
 
+    /**
+     * The camera stopped working. It is shown as turned off, and the user can turn it
+     * on again to retry.
+     */
+    fun onCameraUnavailable() {
+        store.update { it.copy(cameraEnabled = false) }
+        media()?.let(::apply)
+    }
+
     fun onAppVisibilityChanged(visible: Boolean) {
         appVisible = visible
         media()?.let(::apply)

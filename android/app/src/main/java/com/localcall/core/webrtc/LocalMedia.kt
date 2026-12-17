@@ -18,7 +18,8 @@ import org.webrtc.VideoTrack
 
 /** What [LocalMedia] reports. These arrive on the camera thread, not on the call thread. */
 internal interface LocalMediaEvents {
-    fun onCameraError(reason: String)
+    /** The camera could not be opened, or another app took it. */
+    fun onCameraUnavailable(reason: String)
 
     fun onCameraSwitched(frontCamera: Boolean)
 }
@@ -131,11 +132,15 @@ internal class LocalMedia(
     }
 
     private val cameraEvents = object : CameraVideoCapturer.CameraEventsHandler {
-        override fun onCameraError(error: String?) = events.onCameraError(error ?: "Unknown camera error")
+        override fun onCameraError(error: String?) = events.onCameraUnavailable(error ?: "Unknown camera error")
 
-        override fun onCameraDisconnected() = events.onCameraError("The camera was taken by another app")
+        override fun onCameraDisconnected() = events.onCameraUnavailable("The camera was taken by another app")
 
-        override fun onCameraFreezed(error: String?) = events.onCameraError(error ?: "The camera stopped")
+        /**
+         * No frame for some seconds, for example while the phone is very busy. Frames
+         * come back by themselves, so this is only recorded.
+         */
+        override fun onCameraFreezed(error: String?) = logger.warn("The camera delivers no frames: $error")
 
         override fun onCameraOpening(cameraName: String?) = logger.debug("Camera opening: $cameraName")
 

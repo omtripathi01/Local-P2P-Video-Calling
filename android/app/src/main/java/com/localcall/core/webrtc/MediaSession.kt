@@ -32,8 +32,11 @@ interface MediaSessionEvents {
     /** The media path is gone and will not come back by itself. A new one can be negotiated. */
     fun onMediaPathLost()
 
-    /** The call cannot go on: the camera failed, or a description was refused. */
+    /** The call cannot go on: a step of the negotiation was refused. */
     fun onMediaFailed(reason: String)
+
+    /** The camera stopped working. The call goes on without this phone's picture. */
+    fun onCameraUnavailable(reason: String)
 
     fun onCameraSwitched(frontCamera: Boolean)
 }

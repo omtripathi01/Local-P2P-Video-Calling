@@ -101,7 +101,7 @@ internal class WebRtcMediaSession(
 
     // Events of the camera. They arrive on the camera thread.
 
-    override fun onCameraError(reason: String) = onCallThread { events.onMediaFailed("Camera: $reason") }
+    override fun onCameraUnavailable(reason: String) = onCallThread { events.onCameraUnavailable(reason) }
 
     override fun onCameraSwitched(frontCamera: Boolean) =
         onCallThread {

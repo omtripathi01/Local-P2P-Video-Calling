@@ -62,6 +62,12 @@ class CallManager(dependencies: CallDependencies) {
             hangUp(if (isMediaUp()) CallEndReason.CONNECTION_LOST else CallEndReason.FAILED)
         }
 
+        /** A camera problem is no reason to end a call. The call goes on with sound. */
+        override fun onCameraUnavailable(reason: String) {
+            logger.warn("Camera not available: $reason")
+            controls.onCameraUnavailable()
+        }
+
         override fun onCameraSwitched(frontCamera: Boolean) {
             store.update { it.copy(frontCamera = frontCamera) }
         }

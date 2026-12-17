@@ -17,6 +17,8 @@ internal interface MediaPathEvents {
 
     fun onMediaFailed(reason: String)
 
+    fun onCameraUnavailable(reason: String)
+
     fun onCameraSwitched(frontCamera: Boolean)
 }
 
@@ -68,6 +70,8 @@ internal class CallNegotiation(
     override fun onMediaPathLost() = events.onMediaPathLost()
 
     override fun onMediaFailed(reason: String) = events.onMediaFailed(reason)
+
+    override fun onCameraUnavailable(reason: String) = events.onCameraUnavailable(reason)
 
     override fun onCameraSwitched(frontCamera: Boolean) = events.onCameraSwitched(frontCamera)
 }
