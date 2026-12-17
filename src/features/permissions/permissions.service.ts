@@ -15,19 +15,58 @@ const MEDIA_PERMISSIONS: readonly Permission[] = [
 /** Android 13. Older versions show notifications without asking. */
 const NOTIFICATION_PERMISSION_MIN_API = 33;
 
+/** Null on a phone that shows notifications without asking. */
+function notificationPermission(): Permission | null {
+  const asksForNotifications =
+    Platform.OS === 'android' && Platform.Version >= NOTIFICATION_PERMISSION_MIN_API;
+
+  return asksForNotifications ? PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS : null;
+}
+
 /**
  * Permissions that are asked for together with camera and microphone, but that a
  * call does not need. Their answers are never read.
  *
- * The notification permission only decides whether the "Call in progress"
- * notification is visible while the app is in the background. The call itself,
- * and the service that keeps it alive, work without it.
+ * The notification permission decides whether the notices of the app are visible
+ * outside it: room open, incoming call, call in progress, new message. The room
+ * and the call, and the service that keeps them alive, work without it.
  */
 function optionalPermissions(): readonly Permission[] {
-  const asksForNotifications =
-    Platform.OS === 'android' && Platform.Version >= NOTIFICATION_PERMISSION_MIN_API;
+  const permission = notificationPermission();
 
-  return asksForNotifications ? [PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS] : [];
+  return permission === null ? [] : [permission];
+}
+
+/**
+ * Asks whether the app may show notifications.
+ *
+ * It has no result and never fails: nothing in the app depends on the answer.
+ * Android shows no dialog when the permission is granted already, or when the
+ * user has refused it for good, so this can be called before every room.
+ */
+export async function requestNotificationPermission(): Promise<void> {
+  const permission = notificationPermission();
+  if (permission === null) {
+    return;
+  }
+  try {
+    const answer = await PermissionsAndroid.request(permission);
+    log.debug('notification permission answered', { answer });
+  } catch (error) {
+    log.warn('notification permission request failed', { error });
+  }
+}
+
+/**
+ * Asks for the notification permission, then runs `action`, whatever the answer.
+ *
+ * A room is the moment the reason is clear: without notifications, a call that
+ * arrives while the app is not on screen cannot be seen. The room opens after the
+ * dialog and not next to it, so its first notification is shown at once.
+ */
+export function runAfterNotificationPrompt(action: () => void): void {
+  // The request never rejects. The second handler is there so that no promise is left unhandled.
+  requestNotificationPermission().then(action, action);
 }
 
 /**

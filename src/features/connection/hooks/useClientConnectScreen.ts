@@ -13,7 +13,7 @@ import {
 import type { ClientConnectView } from '@/features/connection/store/connection.selectors';
 import { useConnectionStore } from '@/features/connection/store/connection.store';
 import type { HostListView } from '@/features/connection/store/discovery.selectors';
-import { MEDIA_PERMISSION_STATUS } from '@/features/permissions';
+import { MEDIA_PERMISSION_STATUS, runAfterNotificationPrompt } from '@/features/permissions';
 import { connectToHost, disconnectFromHost, useNativeCommand } from '@/native';
 import type { ConnectionStatus, DiscoveredHost } from '@/native';
 import { useAppNavigation } from '@/shared/navigation';
@@ -84,12 +84,14 @@ export function useClientConnectScreen(): ClientConnectScreenModel {
 
   const connect = useCallback(() => {
     if (target !== null) {
-      runConnect(target);
+      runAfterNotificationPrompt(() => runConnect(target));
     }
   }, [runConnect, target]);
   const connectToFoundHost = useCallback(
     (host: DiscoveredHost) => {
-      runConnect({ ip: host.address, port: host.port, roomId: host.roomId });
+      runAfterNotificationPrompt(() =>
+        runConnect({ ip: host.address, port: host.port, roomId: host.roomId }),
+      );
     },
     [runConnect],
   );

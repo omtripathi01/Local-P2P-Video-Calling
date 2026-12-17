@@ -9,6 +9,7 @@ import {
 } from '@/features/connection/store/connection.selectors';
 import type { HostLobbyView } from '@/features/connection/store/connection.selectors';
 import { useConnectionStore } from '@/features/connection/store/connection.store';
+import { runAfterNotificationPrompt } from '@/features/permissions';
 import { startLocalServer, stopLocalServer, useNativeCommand } from '@/native';
 import type { ConnectionStatus } from '@/native';
 import { useAppNavigation } from '@/shared/navigation';
@@ -54,7 +55,9 @@ export function useHostLobbyScreen(): HostLobbyScreenModel {
   const share = useShareRoom(view);
 
   // The wrappers keep the press event of a button out of the command's arguments.
-  const start = useCallback(() => runStart(), [runStart]);
+  // Asked here, because an open room is what makes notifications useful: a call can
+  // arrive while the app is not on screen.
+  const start = useCallback(() => runAfterNotificationPrompt(() => runStart()), [runStart]);
   const stop = useCallback(() => runStop(), [runStop]);
   const goBack = useCallback(() => navigation.goBack(), [navigation]);
 
