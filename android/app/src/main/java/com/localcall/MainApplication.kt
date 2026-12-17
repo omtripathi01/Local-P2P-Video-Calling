@@ -6,6 +6,7 @@ import com.facebook.react.ReactApplication
 import com.facebook.react.ReactHost
 import com.facebook.react.ReactNativeApplicationEntryPoint.loadReactNative
 import com.facebook.react.defaults.DefaultReactHost.getDefaultReactHost
+import com.localcall.bridge.P2PCallPackage
 import com.localcall.di.AppContainer
 
 class MainApplication : Application(), ReactApplication {
@@ -16,7 +17,8 @@ class MainApplication : Application(), ReactApplication {
     override val reactHost: ReactHost by lazy {
         getDefaultReactHost(
             context = applicationContext,
-            packageList = PackageList(this).packages,
+            // Autolinked libraries, plus this app's own native module.
+            packageList = PackageList(this).packages.apply { add(P2PCallPackage(container)) },
         )
     }
 
