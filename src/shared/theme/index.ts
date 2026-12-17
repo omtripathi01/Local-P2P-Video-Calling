@@ -1,5 +1,7 @@
 export { colors } from '@/shared/theme/colors';
 export type { ColorToken } from '@/shared/theme/colors';
+export { opacity } from '@/shared/theme/opacity';
+export type { OpacityToken } from '@/shared/theme/opacity';
 export { spacing } from '@/shared/theme/spacing';
 export type { SpacingToken } from '@/shared/theme/spacing';
 export { radius } from '@/shared/theme/radius';

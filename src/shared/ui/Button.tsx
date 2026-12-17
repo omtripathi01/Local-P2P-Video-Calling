@@ -2,11 +2,11 @@ import type { ReactElement } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet } from 'react-native';
 import type { PressableProps, ViewStyle } from 'react-native';
 
-import { colors, radius, sizes, spacing } from '@/shared/theme';
+import { colors, opacity, radius, sizes, spacing } from '@/shared/theme';
 import type { ColorToken } from '@/shared/theme';
 import { Text } from '@/shared/ui/Text';
 
-export type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'ghost';
+export type ButtonVariant = 'primary' | 'secondary' | 'success' | 'danger' | 'ghost';
 export type ButtonSize = 'medium' | 'large';
 
 export interface ButtonProps extends Omit<PressableProps, 'style' | 'children'> {
@@ -18,8 +18,6 @@ export interface ButtonProps extends Omit<PressableProps, 'style' | 'children'> 
 }
 
 const LARGE_HEIGHT = sizes.touchTarget + spacing.sm;
-const PRESSED_OPACITY = 0.8;
-const DISABLED_OPACITY = 0.5;
 
 const styles = StyleSheet.create({
   base: {
@@ -43,6 +41,10 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     borderWidth: StyleSheet.hairlineWidth,
   },
+  // Green is kept for "accept" and "connected", red for actions that end something.
+  success: {
+    backgroundColor: colors.success,
+  },
   danger: {
     backgroundColor: colors.danger,
   },
@@ -52,16 +54,17 @@ const styles = StyleSheet.create({
     alignSelf: 'stretch',
   },
   pressed: {
-    opacity: PRESSED_OPACITY,
+    opacity: opacity.pressed,
   },
   disabled: {
-    opacity: DISABLED_OPACITY,
+    opacity: opacity.disabled,
   },
 });
 
 const VARIANT_STYLE = {
   primary: styles.primary,
   secondary: styles.secondary,
+  success: styles.success,
   danger: styles.danger,
   ghost: styles.ghost,
 } satisfies Record<ButtonVariant, ViewStyle>;
@@ -74,6 +77,7 @@ const SIZE_STYLE = {
 const LABEL_COLOR = {
   primary: 'textInverse',
   secondary: 'textPrimary',
+  success: 'textInverse',
   danger: 'textInverse',
   ghost: 'primary',
 } as const satisfies Record<ButtonVariant, ColorToken>;

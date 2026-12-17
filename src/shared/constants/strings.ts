@@ -10,7 +10,7 @@ export const STRINGS = {
   },
   home: {
     title: 'LocalCall',
-    subtitle: 'Video calls between two phones on the same Wi-Fi. No internet needed.',
+    subtitle: 'Video calls between two phones on the same Wi-Fi or hotspot. No internet needed.',
     hostTitle: 'Host a call',
     hostDescription: 'Start a room on this phone and wait for the other phone to join.',
     joinTitle: 'Join a call',
@@ -23,9 +23,10 @@ export const STRINGS = {
     stop: 'Stop hosting',
     starting: 'Starting the room…',
     roomCodeLabel: 'Room code',
-    addressLabel: 'Address',
+    addressLabel: 'Host address',
     portLabel: 'Port',
-    waitingHint: 'On the other phone, choose "Join a call" and enter these details.',
+    waitingHint:
+      'On the other phone, choose "Join a call". This room appears in its list. If it does not, enter these details there.',
     connectedHint: 'The other phone is in the room.',
     waitingForCallHint: 'Waiting for the other phone to start a video call.',
     busyAsClient: 'This phone has joined a room. Disconnect from it before you host.',
@@ -33,7 +34,7 @@ export const STRINGS = {
   clientConnect: {
     title: 'Join a call',
     intro:
-      'Choose the host phone from the list, or enter the details it shows. Both phones must be on the same Wi-Fi.',
+      'Choose the host phone from the list, or enter the details it shows. Both phones must be on the same Wi-Fi or hotspot.',
     hostsHeading: 'Hosts on this network',
     searching: 'Searching for hosts…',
     searchFailed: 'This phone could not search the network. Enter the details below.',
@@ -77,8 +78,12 @@ export const STRINGS = {
     status: {
       connecting: 'Connecting…',
       reconnecting: 'Reconnecting…',
+      reconnectingDetail: 'The connection was interrupted. Trying to restore the call.',
     },
+    /** Read by a screen reader before the time, for example "Call time 02:15". */
+    durationLabel: 'Call time',
     localCameraOff: 'Your camera is off',
+    localMicrophoneOff: 'You are muted',
     remoteCameraOff: 'The other camera is off',
     remoteMicrophoneOff: 'The other phone is muted',
     controls: {
@@ -105,6 +110,7 @@ export const STRINGS = {
     openSettings: 'Open settings',
   },
   common: {
+    sameNetworkHint: 'Both phones must be on the same Wi-Fi or hotspot.',
     retry: 'Try again',
     back: 'Back',
     notAvailable: 'Not available',

@@ -16,6 +16,8 @@ export interface StackProps {
   readonly align?: StackAlign;
   readonly justify?: StackJustify;
   readonly flex?: number;
+  /** Space between the edge of the stack and its children. */
+  readonly padding?: SpacingToken;
   readonly style?: StyleProp<ViewStyle>;
   readonly testID?: string;
 }
@@ -45,6 +47,7 @@ export function Stack({
   align,
   justify,
   flex,
+  padding,
   style,
   testID,
 }: StackProps): ReactElement {
@@ -54,6 +57,7 @@ export function Stack({
     alignItems: align ? ALIGN_ITEMS[align] : undefined,
     justifyContent: justify ? JUSTIFY_CONTENT[justify] : undefined,
     flex,
+    padding: padding === undefined ? undefined : spacing[padding],
   };
 
   return (

@@ -1,5 +1,5 @@
 import { INITIAL_CONNECTION_SNAPSHOT } from '@/native';
-import type { ConnectionRole, ConnectionSnapshot } from '@/native';
+import type { ConnectionSnapshot } from '@/native';
 import { createSnapshotStore } from '@/shared/state';
 import type { SnapshotStore } from '@/shared/state';
 
@@ -13,11 +13,3 @@ import type { SnapshotStore } from '@/shared/state';
 export type ConnectionState = SnapshotStore<ConnectionSnapshot>;
 
 export const useConnectionStore = createSnapshotStore('connection', INITIAL_CONNECTION_SNAPSHOT);
-
-export function selectRole(state: ConnectionState): ConnectionRole {
-  return state.snapshot.role;
-}
-
-export function selectPeerConnected(state: ConnectionState): boolean {
-  return state.snapshot.peerConnected;
-}
