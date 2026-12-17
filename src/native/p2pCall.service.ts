@@ -1,3 +1,5 @@
+import { toCallSnapshot } from '@/native/call.mapper';
+import type { CallSnapshot } from '@/native/call.types';
 import { toConnectionSnapshot } from '@/native/connection.mapper';
 import type { ConnectionSnapshot, HostTarget } from '@/native/connection.types';
 import NativeP2PCall from '@/native/specs/NativeP2PCall';
@@ -43,4 +45,37 @@ export function disconnectFromHost(): Promise<void> {
   log.debug('command: disconnectFromHost');
 
   return NativeP2PCall.disconnectFromHost();
+}
+
+export async function getCallSnapshot(): Promise<CallSnapshot> {
+  const wire = await NativeP2PCall.getCallSnapshot();
+
+  return toCallSnapshot(wire);
+}
+
+/** Client only. Kotlin refuses it without camera and microphone permission, so ask first. */
+export function startVideoCall(): Promise<void> {
+  log.debug('command: startVideoCall');
+
+  return NativeP2PCall.startVideoCall();
+}
+
+/** Host only. Kotlin refuses it without camera and microphone permission, so ask first. */
+export function acceptCall(): Promise<void> {
+  log.debug('command: acceptCall');
+
+  return NativeP2PCall.acceptCall();
+}
+
+export function rejectCall(): Promise<void> {
+  log.debug('command: rejectCall');
+
+  return NativeP2PCall.rejectCall();
+}
+
+/** Ends the call, or cancels it while it still rings on the other phone. */
+export function endCall(): Promise<void> {
+  log.debug('command: endCall');
+
+  return NativeP2PCall.endCall();
 }

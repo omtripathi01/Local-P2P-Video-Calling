@@ -1,3 +1,5 @@
+export { CALL_END_REASON, CALL_STATUS, INITIAL_CALL_SNAPSHOT } from '@/native/call.types';
+export type { CallEndReason, CallSnapshot, CallStatus } from '@/native/call.types';
 export {
   CONNECTION_ROLE,
   CONNECTION_STATUS,
@@ -9,14 +11,21 @@ export type {
   ConnectionStatus,
   HostTarget,
 } from '@/native/connection.types';
-export { subscribeToConnectionSnapshots } from '@/native/eventBridge';
-export type { ConnectionSnapshotListener } from '@/native/eventBridge';
+export { subscribeToCallSnapshots, subscribeToConnectionSnapshots } from '@/native/eventBridge';
+export type { CallSnapshotListener, ConnectionSnapshotListener } from '@/native/eventBridge';
 export {
+  acceptCall,
   connectToHost,
   disconnectFromHost,
+  endCall,
+  getCallSnapshot,
   getConnectionSnapshot,
+  rejectCall,
   startLocalServer,
+  startVideoCall,
   stopLocalServer,
 } from '@/native/p2pCall.service';
+export { RTCVideoView } from '@/native/RTCVideoView';
+export type { RTCVideoViewProps, VideoObjectFit, VideoStreamType } from '@/native/RTCVideoView';
 export { useNativeCommand } from '@/native/useNativeCommand';
 export type { NativeCommand, NativeCommandHandle } from '@/native/useNativeCommand';
