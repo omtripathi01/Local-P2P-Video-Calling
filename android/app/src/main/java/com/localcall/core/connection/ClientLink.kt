@@ -28,7 +28,7 @@ interface ClientLinkEvents {
  * socket, this class opens a new session to the same Host, with the same peer ID, so
  * the Host recognises the phone and gives its place back.
  *
- * Retries are spaced out (1, 2, 4, 8 seconds): a network that is coming back needs a
+ * Retries are spaced out (1, 2, 3 seconds): a network that is coming back needs a
  * moment, and hammering it helps nobody. They stop after [Config.RECONNECT_WINDOW_MS],
  * or at once when the Host gives an answer that waiting cannot change (the room is
  * gone, the Host closed it).
