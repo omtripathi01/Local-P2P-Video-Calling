@@ -4,6 +4,8 @@ import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.localcall.bridge.spec.NativeP2PCallSpec
 import com.localcall.core.call.CallListener
+import com.localcall.core.call.ReactionListener
+import com.localcall.core.chat.ChatListener
 import com.localcall.core.common.AppError
 import com.localcall.core.common.ErrorCode
 import com.localcall.core.common.LogArea
@@ -29,6 +31,7 @@ class P2PCallModule(
     private val connection = container.connectionManager
     private val call = container.callManager
     private val discovery = container.discoveryManager
+    private val chat = container.chatManager
     private val targetParser = container.hostTargetParser
     private val logger = container.loggerFactory.create(LogArea.BRIDGE)
 
@@ -44,11 +47,21 @@ class P2PCallModule(
         emitOnDiscoverySnapshot(snapshot.toWritableMap())
     }
 
+    private val chatListener: ChatListener = { snapshot ->
+        emitOnChatSnapshot(snapshot.toWritableMap())
+    }
+
+    private val reactionListener: ReactionListener = { reaction ->
+        emitOnReaction(reaction.toWritableMap())
+    }
+
     init {
         callThread.post {
             connection.addListener(connectionListener)
             call.addListener(callListener)
             discovery.addListener(discoveryListener)
+            chat.addListener(chatListener)
+            call.addReactionListener(reactionListener)
         }
     }
 
@@ -58,6 +71,8 @@ class P2PCallModule(
             connection.removeListener(connectionListener)
             call.removeListener(callListener)
             discovery.removeListener(discoveryListener)
+            chat.removeListener(chatListener)
+            call.removeReactionListener(reactionListener)
             // A search belongs to a screen. Without JavaScript there is no screen to show it.
             discovery.stopBrowsing()
         }
@@ -102,6 +117,16 @@ class P2PCallModule(
     override fun toggleCamera(promise: Promise) = runCommand(promise) { call.toggleCamera() }
 
     override fun switchCamera(promise: Promise) = runCommand(promise) { call.switchCamera() }
+
+    override fun getChatSnapshot(promise: Promise) {
+        callThread.post { promise.resolve(chat.snapshot.toWritableMap()) }
+    }
+
+    override fun sendChatMessage(text: String, promise: Promise) = runCommand(promise) { chat.send(text) }
+
+    override fun setChatOpen(open: Boolean, promise: Promise) = runCommand(promise) { chat.setOpen(open) }
+
+    override fun sendReaction(emoji: String, promise: Promise) = runCommand(promise) { call.sendReaction(emoji) }
 
     /**
      * Runs one command on the call thread and settles the promise.

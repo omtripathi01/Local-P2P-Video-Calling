@@ -1,5 +1,7 @@
 import { toCallSnapshot } from '@/native/call.mapper';
 import type { CallSnapshot } from '@/native/call.types';
+import { toChatSnapshot } from '@/native/chat.mapper';
+import type { ChatSnapshot } from '@/native/chat.types';
 import { toConnectionSnapshot } from '@/native/connection.mapper';
 import type { ConnectionSnapshot, HostTarget } from '@/native/connection.types';
 import { toDiscoverySnapshot } from '@/native/discovery.mapper';
@@ -126,4 +128,30 @@ export function stopDiscovery(): Promise<void> {
   log.debug('command: stopDiscovery');
 
   return NativeP2PCall.stopDiscovery();
+}
+
+export async function getChatSnapshot(): Promise<ChatSnapshot> {
+  const wire = await NativeP2PCall.getChatSnapshot();
+  return toChatSnapshot(wire);
+}
+
+/**
+ * Sends a text to the other phone. The message appears in the next chat snapshot,
+ * first as PENDING and then as DELIVERED. The text is not logged: it is private.
+ */
+export function sendChatMessage(text: string): Promise<void> {
+  log.debug('command: sendChatMessage', { length: text.length });
+  return NativeP2PCall.sendChatMessage(text);
+}
+
+/** Tells Kotlin whether the chat is on screen, so it knows which messages are unread. */
+export function setChatOpen(open: boolean): Promise<void> {
+  log.debug('command: setChatOpen', { open });
+  return NativeP2PCall.setChatOpen(open);
+}
+
+/** During a call. Kotlin sends it to the other phone and reports it back as a reaction event. */
+export function sendReaction(emoji: string): Promise<void> {
+  log.debug('command: sendReaction', { emoji });
+  return NativeP2PCall.sendReaction(emoji);
 }

@@ -83,6 +83,46 @@ export interface DiscoverySnapshotWire {
   errorCode: string | null;
 }
 
+/**
+ * One chat message as it crosses the bridge.
+ *
+ * status: 'PENDING' | 'DELIVERED'. A message from the other phone is always 'DELIVERED'.
+ *         A message of this phone is 'PENDING' until the other phone confirms it.
+ */
+export interface ChatMessageWire {
+  /** Made by the sending phone. The same on both phones, so it serves as the list key. */
+  id: string;
+  text: string;
+  /** When the sender wrote it, in milliseconds since 1970 (the sender's clock). */
+  sentAt: number;
+  /** True for a message written on this phone. */
+  mine: boolean;
+  status: string;
+}
+
+/**
+ * The conversation with the other phone in the room, oldest message first.
+ *
+ * Kotlin keeps it while the two phones are connected and empties it when the room is
+ * left. Nothing is stored on the phone.
+ */
+export interface ChatSnapshotWire {
+  /** Grows by one with every change. A lower number is an older state. */
+  revision: number;
+  messages: ChatMessageWire[];
+  /** Messages from the other phone that arrived while the chat was not open. */
+  unreadCount: number;
+}
+
+/** One emoji sent during a call. It is an event, not state: it is shown once and forgotten. */
+export interface ReactionWire {
+  /** Unique per reaction, so two equal emojis are two items on screen. */
+  id: string;
+  emoji: string;
+  /** True for a reaction sent from this phone. */
+  mine: boolean;
+}
+
 export interface Spec extends TurboModule {
   /** The current state. Called once at start-up, after the event subscription is in place. */
   getConnectionSnapshot(): Promise<ConnectionSnapshotWire>;
@@ -123,12 +163,32 @@ export interface Spec extends TurboModule {
   /** Stops the search and empties the list. Safe to call when no search runs. */
   stopDiscovery(): Promise<void>;
 
+  /** The current conversation. Called once at start-up, like the other snapshots. */
+  getChatSnapshot(): Promise<ChatSnapshotWire>;
+  /**
+   * Sends a text to the other phone in the room. It appears in the next chat snapshot
+   * as 'PENDING' and becomes 'DELIVERED' when the other phone confirms it. A message
+   * written while the link is interrupted is sent when the link returns.
+   */
+  sendChatMessage(text: string): Promise<void>;
+  /**
+   * Tells Kotlin whether the chat is on screen. While it is, new messages do not
+   * count as unread. Opening the chat sets `unreadCount` to zero.
+   */
+  setChatOpen(open: boolean): Promise<void>;
+  /** During a call: shows an emoji on both phones for a moment. Only the emojis of the picker are accepted. */
+  sendReaction(emoji: string): Promise<void>;
+
   /** Emitted after every change of the connection state. */
   readonly onConnectionSnapshot: CodegenTypes.EventEmitter<ConnectionSnapshotWire>;
   /** Emitted after every change of the call state. */
   readonly onCallSnapshot: CodegenTypes.EventEmitter<CallSnapshotWire>;
   /** Emitted after every change of the search result. */
   readonly onDiscoverySnapshot: CodegenTypes.EventEmitter<DiscoverySnapshotWire>;
+  /** Emitted after every change of the conversation. */
+  readonly onChatSnapshot: CodegenTypes.EventEmitter<ChatSnapshotWire>;
+  /** Emitted once for every reaction, from this phone or the other one. */
+  readonly onReaction: CodegenTypes.EventEmitter<ReactionWire>;
 }
 
 export default TurboModuleRegistry.getEnforcing<Spec>('P2PCall');

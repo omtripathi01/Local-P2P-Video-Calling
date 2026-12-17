@@ -1,5 +1,7 @@
 import { toCallSnapshot } from '@/native/call.mapper';
 import type { CallSnapshot } from '@/native/call.types';
+import { toChatSnapshot, toReaction } from '@/native/chat.mapper';
+import type { ChatSnapshot, Reaction } from '@/native/chat.types';
 import { toConnectionSnapshot } from '@/native/connection.mapper';
 import type { ConnectionSnapshot } from '@/native/connection.types';
 import { toDiscoverySnapshot } from '@/native/discovery.mapper';
@@ -42,5 +44,27 @@ export function subscribeToDiscoverySnapshots(listener: DiscoverySnapshotListene
     listener(toDiscoverySnapshot(wire));
   });
 
+  return () => subscription.remove();
+}
+
+export type ChatSnapshotListener = (snapshot: ChatSnapshot) => void;
+
+export function subscribeToChatSnapshots(listener: ChatSnapshotListener): Unsubscribe {
+  const subscription = NativeP2PCall.onChatSnapshot(wire => {
+    listener(toChatSnapshot(wire));
+  });
+  return () => subscription.remove();
+}
+
+export type ReactionListener = (reaction: Reaction) => void;
+
+/** Reactions are events: each one is delivered once. A reaction that is not valid is not delivered. */
+export function subscribeToReactions(listener: ReactionListener): Unsubscribe {
+  const subscription = NativeP2PCall.onReaction(wire => {
+    const reaction = toReaction(wire);
+    if (reaction !== null) {
+      listener(reaction);
+    }
+  });
   return () => subscription.remove();
 }
