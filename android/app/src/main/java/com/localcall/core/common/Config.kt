@@ -31,6 +31,12 @@ object Config {
     /** How long the signaling link or the media path may stay broken before the call ends. */
     const val RECONNECT_WINDOW_MS = 30_000L
 
+    /**
+     * How long the media path may stay silent before the caller negotiates a new one.
+     * A short gap heals by itself, so a new negotiation is not started at once.
+     */
+    const val ICE_RESTART_DELAY_MS = 5_000L
+
     /** Waiting time before each reconnection attempt. The last value repeats. */
     val RECONNECT_BACKOFF_MS: List<Long> = listOf(1_000L, 2_000L, 4_000L, 8_000L)
 

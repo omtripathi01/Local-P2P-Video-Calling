@@ -49,6 +49,10 @@ internal class WebRtcMediaSession(
         peerLink?.addRemoteCandidate(candidate)
     }
 
+    override fun restartIce() {
+        peerLink?.restartIce()
+    }
+
     override fun setMicrophoneEnabled(enabled: Boolean) {
         localMedia?.setMicrophoneEnabled(enabled)
     }
@@ -90,6 +94,8 @@ internal class WebRtcMediaSession(
     override fun onLinkConnected() = events.onMediaConnected()
 
     override fun onLinkDisconnected() = events.onMediaDisconnected()
+
+    override fun onLinkLost() = events.onMediaPathLost()
 
     override fun onLinkFailed(reason: String) = events.onMediaFailed(reason)
 

@@ -28,6 +28,10 @@ internal interface PeerLinkEvents {
 
     fun onLinkDisconnected()
 
+    /** The media path failed. A new negotiation can bring it back. */
+    fun onLinkLost()
+
+    /** A step of the negotiation failed. The call cannot go on. */
     fun onLinkFailed(reason: String)
 }
 
@@ -104,10 +108,29 @@ internal class PeerLink(
     }
 
     fun acceptAnswer(sdp: String) {
+        // An answer to an offer that was sent twice arrives twice. Only the first one is expected.
+        if (connection.signalingState() != PeerConnection.SignalingState.HAVE_LOCAL_OFFER) {
+            logger.info("Ignored an answer that is not expected")
+            return
+        }
         connection.setRemoteDescription(
             applied("remote answer") { drainPendingCandidates() },
             SessionDescription(SessionDescription.Type.ANSWER, sdp),
         )
+    }
+
+    /**
+     * Asks for new network addresses on both sides and negotiates again. The camera,
+     * the microphone and the call itself stay as they are.
+     */
+    fun restartIce() {
+        if (connection.signalingState() == PeerConnection.SignalingState.HAVE_LOCAL_OFFER) {
+            // The last offer got no answer, most likely because the link was down. Send it again.
+            connection.localDescription?.let { events.onLocalDescription(SdpKind.OFFER, it.description) }
+            return
+        }
+        connection.restartIce()
+        createOffer()
     }
 
     fun addRemoteCandidate(info: IceCandidateInfo) {
@@ -157,7 +180,7 @@ internal class PeerLink(
         when (state) {
             PeerConnection.PeerConnectionState.CONNECTED -> events.onLinkConnected()
             PeerConnection.PeerConnectionState.DISCONNECTED -> events.onLinkDisconnected()
-            PeerConnection.PeerConnectionState.FAILED -> events.onLinkFailed("The media path failed")
+            PeerConnection.PeerConnectionState.FAILED -> events.onLinkLost()
             PeerConnection.PeerConnectionState.NEW,
             PeerConnection.PeerConnectionState.CONNECTING,
             PeerConnection.PeerConnectionState.CLOSED,

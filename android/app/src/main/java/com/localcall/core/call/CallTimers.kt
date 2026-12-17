@@ -14,6 +14,8 @@ internal class CallTimers(private val callThread: CallThread) {
 
     private var ring: Job? = null
     private var connect: Job? = null
+    private var reconnect: Job? = null
+    private var restart: Job? = null
 
     /** How long the call may ring. [extraMs] lets one side wait a little longer than the other. */
     fun startRing(extraMs: Long = 0, onTimeout: () -> Unit) {
@@ -37,8 +39,26 @@ internal class CallTimers(private val callThread: CallThread) {
         connect = null
     }
 
+    /**
+     * Starts when the media path of a running call stops. [onRestartDue] fires first and
+     * asks for a new path. [onTimeout] fires when the call could not be brought back.
+     */
+    fun startReconnect(onRestartDue: () -> Unit, onTimeout: () -> Unit) {
+        cancelReconnect()
+        restart = callThread.postDelayed(Config.ICE_RESTART_DELAY_MS, onRestartDue)
+        reconnect = callThread.postDelayed(Config.RECONNECT_WINDOW_MS, onTimeout)
+    }
+
+    fun cancelReconnect() {
+        restart?.cancel()
+        restart = null
+        reconnect?.cancel()
+        reconnect = null
+    }
+
     fun cancelAll() {
         cancelRing()
         cancelConnect()
+        cancelReconnect()
     }
 }

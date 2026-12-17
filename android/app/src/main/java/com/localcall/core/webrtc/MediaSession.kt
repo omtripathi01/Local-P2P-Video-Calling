@@ -29,7 +29,10 @@ interface MediaSessionEvents {
     /** The media path stopped working. It may come back by itself. */
     fun onMediaDisconnected()
 
-    /** The media path is lost for good, or the camera failed. */
+    /** The media path is gone and will not come back by itself. A new one can be negotiated. */
+    fun onMediaPathLost()
+
+    /** The call cannot go on: the camera failed, or a description was refused. */
     fun onMediaFailed(reason: String)
 
     fun onCameraSwitched(frontCamera: Boolean)
@@ -64,6 +67,12 @@ interface MediaSession : Releasable {
     fun acceptAnswer(sdp: String)
 
     fun addRemoteCandidate(candidate: IceCandidateInfo)
+
+    /**
+     * Caller side: negotiates a new media path for the running call (an "ICE restart").
+     * The new offer arrives as [MediaSessionEvents.onLocalDescription].
+     */
+    fun restartIce()
 
     fun setMicrophoneEnabled(enabled: Boolean)
 
