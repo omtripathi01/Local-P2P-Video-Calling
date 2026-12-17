@@ -2,6 +2,10 @@ package com.localcall.di
 
 import android.content.Context
 import android.content.pm.ApplicationInfo
+import com.localcall.core.audio.AudioRouter
+import com.localcall.core.call.CallDependencies
+import com.localcall.core.call.CallManager
+import com.localcall.core.call.MediaPermissionChecker
 import com.localcall.core.common.CallThread
 import com.localcall.core.common.LogArea
 import com.localcall.core.common.LoggerFactory
@@ -10,6 +14,10 @@ import com.localcall.core.connection.HostTargetParser
 import com.localcall.core.connection.LocalAddressResolver
 import com.localcall.core.connection.RoomIdPolicy
 import com.localcall.core.signaling.SignalingCodec
+import com.localcall.core.webrtc.MediaDependencies
+import com.localcall.core.webrtc.VideoRouter
+import com.localcall.core.webrtc.WebRtcEngine
+import com.localcall.core.webrtc.WebRtcMediaSessionFactory
 
 /**
  * The composition root of the native side.
@@ -37,6 +45,33 @@ class AppContainer(context: Context) {
         addressResolver = LocalAddressResolver(loggerFactory.create(LogArea.CONNECTION)),
         roomIdPolicy = roomIdPolicy,
         loggerFactory = loggerFactory,
+    )
+
+    /** Joins video tracks to the views that draw them. Shared by the call and the views. */
+    val videoRouter: VideoRouter = VideoRouter(callThread, loggerFactory.create(LogArea.WEBRTC))
+
+    /**
+     * Created on first use: it loads the WebRTC native library, which the app does not
+     * need until there is a call or a video view.
+     */
+    private val lazyWebRtcEngine: Lazy<WebRtcEngine> = lazy {
+        WebRtcEngine(appContext, loggerFactory.create(LogArea.WEBRTC))
+    }
+
+    val webRtcEngine: WebRtcEngine
+        get() = lazyWebRtcEngine.value
+
+    val callManager: CallManager = CallManager(
+        CallDependencies(
+            callThread = callThread,
+            channel = connectionManager,
+            mediaFactory = WebRtcMediaSessionFactory(
+                MediaDependencies(appContext, lazyWebRtcEngine, videoRouter, callThread, loggerFactory),
+            ),
+            audioRouter = AudioRouter(appContext, loggerFactory.create(LogArea.AUDIO)),
+            permissions = MediaPermissionChecker(appContext),
+            loggerFactory = loggerFactory,
+        ),
     )
 }
 

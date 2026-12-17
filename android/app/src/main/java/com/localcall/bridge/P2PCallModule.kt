@@ -3,6 +3,7 @@ package com.localcall.bridge
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.localcall.bridge.spec.NativeP2PCallSpec
+import com.localcall.core.call.CallListener
 import com.localcall.core.common.AppError
 import com.localcall.core.common.ErrorCode
 import com.localcall.core.common.LogArea
@@ -25,6 +26,7 @@ class P2PCallModule(
 
     private val callThread = container.callThread
     private val connection = container.connectionManager
+    private val call = container.callManager
     private val targetParser = container.hostTargetParser
     private val logger = container.loggerFactory.create(LogArea.BRIDGE)
 
@@ -32,13 +34,23 @@ class P2PCallModule(
         emitOnConnectionSnapshot(snapshot.toWritableMap())
     }
 
+    private val callListener: CallListener = { snapshot ->
+        emitOnCallSnapshot(snapshot.toWritableMap())
+    }
+
     init {
-        callThread.post { connection.addListener(connectionListener) }
+        callThread.post {
+            connection.addListener(connectionListener)
+            call.addListener(callListener)
+        }
     }
 
     /** Called when React Native destroys this instance. Without this, listeners would pile up. */
     override fun invalidate() {
-        callThread.post { connection.removeListener(connectionListener) }
+        callThread.post {
+            connection.removeListener(connectionListener)
+            call.removeListener(callListener)
+        }
         super.invalidate()
     }
 
@@ -54,6 +66,18 @@ class P2PCallModule(
         runCommand(promise) { connection.connect(targetParser.parse(ip, port.toInt(), roomId)) }
 
     override fun disconnectFromHost(promise: Promise) = runCommand(promise) { connection.disconnect() }
+
+    override fun getCallSnapshot(promise: Promise) {
+        callThread.post { promise.resolve(call.snapshot.toWritableMap()) }
+    }
+
+    override fun startVideoCall(promise: Promise) = runCommand(promise) { call.startCall() }
+
+    override fun acceptCall(promise: Promise) = runCommand(promise) { call.acceptCall() }
+
+    override fun rejectCall(promise: Promise) = runCommand(promise) { call.rejectCall() }
+
+    override fun endCall(promise: Promise) = runCommand(promise) { call.endCall() }
 
     /**
      * Runs one command on the call thread and settles the promise.
