@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
 
 import type { ConnectFormFields, FormFieldView } from '@/features/connection/connection.types';
 import { useFormField } from '@/features/connection/hooks/useFormField';
@@ -8,6 +8,12 @@ import { APP_CONFIG, STRINGS } from '@/shared/constants';
 import { parseIpAddress, parsePort, parseRoomId } from '@/shared/utils';
 
 const DEFAULT_PORT_TEXT = String(APP_CONFIG.defaultSignalingPort);
+
+/**
+ * The address field uses the numeric keyboard. In some languages that keyboard has
+ * a comma where others have a dot, so a comma is read as a dot.
+ */
+const DECIMAL_COMMA = /,/g;
 
 export interface ConnectFormModel {
   readonly fields: ConnectFormFields;
@@ -38,6 +44,12 @@ export function useConnectForm(): ConnectFormModel {
     errorMessage: STRINGS.clientConnect.errors.roomId,
   });
 
+  const { change: changeIpText } = ip;
+  const changeIp = useCallback(
+    (text: string) => changeIpText(text.replace(DECIMAL_COMMA, '.')),
+    [changeIpText],
+  );
+
   const target = useMemo<HostTarget | null>(() => {
     if (ip.parsed === null || port.parsed === null || roomId.parsed === null) {
       return null;
@@ -49,7 +61,7 @@ export function useConnectForm(): ConnectFormModel {
   return {
     fields: { ip: toFieldView(ip), port: toFieldView(port), roomId: toFieldView(roomId) },
     target,
-    changeIp: ip.change,
+    changeIp,
     changePort: port.change,
     changeRoomId: roomId.change,
   };

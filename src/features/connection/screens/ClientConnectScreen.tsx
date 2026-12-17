@@ -3,12 +3,13 @@ import type { ReactElement } from 'react';
 import { ClientConnectBody } from '@/features/connection/components/ClientConnectBody';
 import { ConnectForm } from '@/features/connection/components/ConnectForm';
 import { ConnectionStatusPill } from '@/features/connection/components/ConnectionStatusPill';
+import { HostList } from '@/features/connection/components/HostList';
 import { StartCallAction } from '@/features/connection/components/StartCallAction';
 import { useClientConnectScreen } from '@/features/connection/hooks/useClientConnectScreen';
 import { STRINGS } from '@/shared/constants';
 import { Screen, ScreenHeader, Stack } from '@/shared/ui';
 
-/** Client side: enter the Host's details and join its room. */
+/** Client side: pick a Host from the list or enter its details, and join its room. */
 export function ClientConnectScreen(): ReactElement {
   const { state, actions } = useClientConnectScreen();
 
@@ -23,6 +24,13 @@ export function ClientConnectScreen(): ReactElement {
         <ConnectionStatusPill status={state.status} />
         <ClientConnectBody
           view={state.view}
+          hostList={
+            <HostList
+              view={state.hostList}
+              isConnecting={state.isConnecting}
+              onSelect={actions.connectToFoundHost}
+            />
+          }
           form={
             <ConnectForm
               fields={state.form}

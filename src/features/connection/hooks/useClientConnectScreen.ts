@@ -4,20 +4,24 @@ import { useShallow } from 'zustand/react/shallow';
 import { useStartCall } from '@/features/call';
 import type { ConnectFormFields } from '@/features/connection/connection.types';
 import { useConnectForm } from '@/features/connection/hooks/useConnectForm';
+import { useHostDiscovery } from '@/features/connection/hooks/useHostDiscovery';
 import {
   selectClientConnectView,
   selectClientScreenStatus,
 } from '@/features/connection/store/connection.selectors';
 import type { ClientConnectView } from '@/features/connection/store/connection.selectors';
 import { useConnectionStore } from '@/features/connection/store/connection.store';
+import type { HostListView } from '@/features/connection/store/discovery.selectors';
 import { MEDIA_PERMISSION_STATUS } from '@/features/permissions';
 import { connectToHost, disconnectFromHost, useNativeCommand } from '@/native';
-import type { ConnectionStatus } from '@/native';
+import type { ConnectionStatus, DiscoveredHost } from '@/native';
 import { useAppNavigation } from '@/shared/navigation';
 
 export interface ClientConnectScreenState {
   readonly status: ConnectionStatus;
   readonly view: ClientConnectView;
+  /** The Hosts found on this network. */
+  readonly hostList: HostListView;
   readonly form: ConnectFormFields;
   /** True when address, port and room code are all valid. */
   readonly canConnect: boolean;
@@ -35,6 +39,8 @@ export interface ClientConnectScreenActions {
   readonly changePort: (text: string) => void;
   readonly changeRoomId: (text: string) => void;
   readonly connect: () => void;
+  /** Joins a Host from the list. Its details are already validated, so the form is not used. */
+  readonly connectToFoundHost: (host: DiscoveredHost) => void;
   readonly disconnect: () => void;
   readonly startCall: () => void;
   readonly openSettings: () => void;
@@ -53,6 +59,9 @@ export interface ClientConnectScreenModel {
  * so it is `useState` (inside `useConnectForm`). The connection belongs to Kotlin,
  * so it is read from the store and changed only by a command.
  *
+ * The search for Hosts runs only while the user can pick one: while the form is
+ * shown. It stops when a connection attempt starts and when the screen closes.
+ *
  * Starting a call belongs to the call feature. This hook only passes it on, and it
  * does not navigate: the call screen opens by itself when the call starts to ring.
  */
@@ -60,6 +69,7 @@ export function useClientConnectScreen(): ClientConnectScreenModel {
   const navigation = useAppNavigation();
   const status = useConnectionStore(selectClientScreenStatus);
   const view = useConnectionStore(useShallow(selectClientConnectView));
+  const hostList = useHostDiscovery(view.kind === 'form' || view.kind === 'failed');
   const form = useConnectForm();
   const { run: runConnect, isPending: isConnecting } = useNativeCommand(connectToHost);
   const { run: runDisconnect, isPending: isDisconnecting } = useNativeCommand(disconnectFromHost);
@@ -71,6 +81,12 @@ export function useClientConnectScreen(): ClientConnectScreenModel {
       runConnect(target);
     }
   }, [runConnect, target]);
+  const connectToFoundHost = useCallback(
+    (host: DiscoveredHost) => {
+      runConnect({ ip: host.address, port: host.port, roomId: host.roomId });
+    },
+    [runConnect],
+  );
   const disconnect = useCallback(() => runDisconnect(), [runDisconnect]);
   const goBack = useCallback(() => navigation.goBack(), [navigation]);
 
@@ -78,6 +94,7 @@ export function useClientConnectScreen(): ClientConnectScreenModel {
     state: {
       status,
       view,
+      hostList,
       form: form.fields,
       canConnect: target !== null,
       isConnecting,
@@ -90,6 +107,7 @@ export function useClientConnectScreen(): ClientConnectScreenModel {
       changePort: form.changePort,
       changeRoomId: form.changeRoomId,
       connect,
+      connectToFoundHost,
       disconnect,
       startCall: call.start,
       openSettings: call.openSettings,

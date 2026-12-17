@@ -36,6 +36,7 @@ export function ConnectForm({
         value={fields.ip.value}
         error={fields.ip.error}
         placeholder={STRINGS.clientConnect.ipPlaceholder}
+        keyboardType="decimal-pad"
         autoCapitalize="none"
         maxLength={IP_MAX_LENGTH}
         onChangeText={onChangeIp}

@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 
 import { ClientRoomPanel } from '@/features/connection/components/ClientRoomPanel';
+import { JoinOptions } from '@/features/connection/components/JoinOptions';
 import { ProgressNotice } from '@/features/connection/components/ProgressNotice';
 import type { ClientConnectView } from '@/features/connection/store/connection.selectors';
 import { STRINGS } from '@/shared/constants';
@@ -9,6 +10,8 @@ import { assertNever } from '@/shared/utils';
 
 export interface ClientConnectBodyProps {
   readonly view: ClientConnectView;
+  /** The list of found Hosts, built by the screen. Shown together with the form. */
+  readonly hostList: ReactElement;
   /** The connect form, built by the screen. This component decides when it is shown. */
   readonly form: ReactElement;
   /** The "start video call" control, built by the screen. Shown once the room is joined. */
@@ -20,6 +23,7 @@ export interface ClientConnectBodyProps {
 /** One block of content per state of the Join screen. */
 export function ClientConnectBody({
   view,
+  hostList,
   form,
   callAction,
   isDisconnecting,
@@ -30,15 +34,15 @@ export function ClientConnectBody({
       return (
         <Stack gap="lg">
           <Text color="textSecondary">{STRINGS.clientConnect.intro}</Text>
-          {form}
+          <JoinOptions hostList={hostList} form={form} />
         </Stack>
       );
     case 'failed':
-      // The form stays on screen, so the user can correct the details and try again.
+      // The list and the form stay on screen, so the user can correct the details and try again.
       return (
         <Stack gap="lg">
           <Banner tone="danger" message={view.message} />
-          {form}
+          <JoinOptions hostList={hostList} form={form} />
         </Stack>
       );
     case 'connecting':

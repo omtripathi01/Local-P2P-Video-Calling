@@ -32,7 +32,13 @@ export const STRINGS = {
   },
   clientConnect: {
     title: 'Join a call',
-    intro: 'Enter the details shown on the host phone. Both phones must be on the same Wi-Fi.',
+    intro:
+      'Choose the host phone from the list, or enter the details it shows. Both phones must be on the same Wi-Fi.',
+    hostsHeading: 'Hosts on this network',
+    searching: 'Searching for hosts…',
+    searchFailed: 'This phone could not search the network. Enter the details below.',
+    join: 'Join',
+    manualHeading: 'Or enter the details',
     ipLabel: 'Host address',
     ipPlaceholder: '192.168.1.10',
     portLabel: 'Port',

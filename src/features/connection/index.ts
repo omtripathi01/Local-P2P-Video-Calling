@@ -2,3 +2,4 @@ export { ClientConnectScreen } from '@/features/connection/screens/ClientConnect
 export { HomeScreen } from '@/features/connection/screens/HomeScreen';
 export { HostLobbyScreen } from '@/features/connection/screens/HostLobbyScreen';
 export { startConnectionSync } from '@/features/connection/store/connection.sync';
+export { startDiscoverySync } from '@/features/connection/store/discovery.sync';
