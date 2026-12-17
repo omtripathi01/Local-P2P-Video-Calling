@@ -1,0 +1,13 @@
+export { tapHaptic } from '@/shared/motion/haptics';
+export type { AnimatedViewStyle } from '@/shared/motion/motion.types';
+export { useAppear } from '@/shared/motion/useAppear';
+export type { AppearFrom, AppearOptions } from '@/shared/motion/useAppear';
+export { useFocusProgress } from '@/shared/motion/useFocusProgress';
+export type { FocusProgress } from '@/shared/motion/useFocusProgress';
+export { useLoop } from '@/shared/motion/useLoop';
+export type { LoopOptions } from '@/shared/motion/useLoop';
+export { usePop } from '@/shared/motion/usePop';
+export type { PopOptions } from '@/shared/motion/usePop';
+export { usePressScale } from '@/shared/motion/usePressScale';
+export type { PressScale } from '@/shared/motion/usePressScale';
+export { useReducedMotion } from '@/shared/motion/useReducedMotion';

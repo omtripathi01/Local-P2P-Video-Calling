@@ -1,5 +1,9 @@
 export { colors } from '@/shared/theme/colors';
 export type { ColorToken } from '@/shared/theme/colors';
+export { elevation } from '@/shared/theme/elevation';
+export type { ElevationToken } from '@/shared/theme/elevation';
+export { motion } from '@/shared/theme/motion';
+export type { MotionDuration } from '@/shared/theme/motion';
 export { opacity } from '@/shared/theme/opacity';
 export type { OpacityToken } from '@/shared/theme/opacity';
 export { spacing } from '@/shared/theme/spacing';
@@ -10,3 +14,5 @@ export { typography } from '@/shared/theme/typography';
 export type { TypographyVariant } from '@/shared/theme/typography';
 export { sizes } from '@/shared/theme/sizes';
 export type { SizeToken } from '@/shared/theme/sizes';
+export { tones } from '@/shared/theme/tones';
+export type { Tone } from '@/shared/theme/tones';
