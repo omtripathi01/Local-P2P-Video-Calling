@@ -24,20 +24,20 @@ One row per decision: what we chose, what else we considered, and why. Decisions
 | Template-pinned versions | Never changed by hand (React 19.3.0, Kotlin 2.2.0, Gradle 9.4.1, SDK levels). | Bump single tools. | They are tested together as one set. |
 | Version pinning | Exact versions for packages with Android code. | Caret ranges everywhere. | A surprise update there can break the native build. |
 | Pre-release versions | Not used. | Alpha or release-candidate builds. | Stability matters more than new features. |
-| WebRTC engine | `io.github.webrtc-sdk:android` 144.7559.15, to be added in M2. | Compile WebRTC ourselves; `stream-webrtc-android`; `react-native-webrtc`. | A maintained prebuilt build; the final patch of its line; keeps the call logic in our Kotlin. |
+| WebRTC engine | `io.github.webrtc-sdk:android` 144.7559.15. | Compile WebRTC ourselves; `stream-webrtc-android`; `react-native-webrtc`. | A maintained prebuilt build; the final patch of its line; keeps the call logic in our Kotlin. |
 | Signaling transport | WebSocket. | Raw TCP with our own framing. | Message framing, keep-alive and the close handshake come built in. |
-| WebSocket library | `Java-WebSocket` 1.6.0, to be added in M1. | Ktor, NanoHTTPD, OkHttp. | One small library gives both the server and the client. |
+| WebSocket library | `Java-WebSocket` 1.6.0. | Ktor, NanoHTTPD, OkHttp. | One small library gives both the server and the client. |
 | JSON on Android | `org.json`. | kotlinx.serialization, Moshi, Gson. | It is built into Android and enough for about ten message types. |
-| Asynchronous work in Kotlin | Coroutines and `StateFlow`. | Plain threads and `Handler`. | Timers must be cancellable, and state must be observable. |
+| Asynchronous work in Kotlin | Coroutines on one single-thread dispatcher, the call thread. | Plain threads and `Handler`. | Timers must be cancellable, and every state change must run on one thread. |
 | Global state library | Zustand 5.1.0. | Context with `useReducer`, Redux Toolkit, Jotai, MobX, Recoil (no longer maintained). | Stores can be written from outside React, which is where native events arrive. |
 | Promise state library | TanStack Query 5.108.7. | Hand-written loading and error flags. | One error path for all commands and automatic refresh of permission status. |
 | Navigation | React Navigation 7 with `native-stack`. | Expo Router, Wix react-native-navigation. | The standard choice; uses native Android screens; version 8 is still alpha. |
 | Permissions | React Native's `PermissionsAndroid`. | `react-native-permissions`. | Android only and three permissions; the built-in API is enough. |
-| Network status | Our own Kotlin `ConnectivityManager` callback. | `@react-native-community/netinfo`. | The Kotlin core owns connection state already. |
+| Network status | No separate network monitor. A lost link is found by the socket, the keep-alive and WebRTC. `ConnectivityManager` is used only to bind the app to the local network. | `@react-native-community/netinfo`; a `ConnectivityManager` callback. | The links themselves report when they break, and the Kotlin core owns connection state already. |
 | UI components | Our own small primitives on `StyleSheet`. | A UI kit. | Consistent look, small APK, nothing to work around. |
 | Dependency injection | Manual, through `AppContainer`. | Hilt, Dagger, Koin. | About fifteen classes and one lifetime; a framework adds build risk without benefit at this size. |
 | HTTP client | None. | Retrofit, OkHttp. | The app has no HTTP API; its traffic is a WebSocket and WebRTC. |
-| Icons | Lucide, wrapped in one `Icon` component, to be added in M7. | Vector icon fonts, hand-made SVG. | Clean, consistent icons; the wrapper keeps the library in one file. |
+| Icons | Lucide, wrapped in one `Icon` component. Not added yet. | Vector icon fonts, hand-made SVG. | Clean, consistent icons; the wrapper keeps the library in one file. |
 | Libraries per job | One library per job. | A second state or WebSocket library. | Two tools for one job mean two ways to do everything. |
 | Use of third-party libraries | Imported in one folder, behind our own interface. | Imported wherever needed. | Replacing a library changes one folder, not the whole app. |
 | Lockfile | Committed. | Not committed. | Installs are reproducible. |
@@ -48,11 +48,11 @@ One row per decision: what we chose, what else we considered, and why. Decisions
 |---|---|---|---|
 | Where call logic lives | In Kotlin; JavaScript draws screens and sends commands. | Logic in JavaScript; signaling in JavaScript and media in Kotlin. | The call must survive a reload and the background, and one owner removes sync bugs. |
 | Layering | Four layers: UI, App, Bridge, Core, each knowing only the one below. | No fixed layers. | A symptom points to a layer, and a library change stays in one layer. |
-| Coordination in the core | One coordinator, `CallManager`; subsystems do not know each other. | Subsystems call each other. | The whole call flow reads in one file. |
+| Coordination in the core | Two coordinators: `ConnectionManager` for the signaling link and `CallManager` for the call. `CallManager` reaches the link only through the `PeerChannel` interface. Subsystems do not know each other. | Subsystems call each other; one class for everything. | The whole call flow reads in one file, the link can be understood without the call, and the two fail independently. |
 | State ownership | Each state has exactly one owner. | Shared ownership between JavaScript and Kotlin. | Two writers of one fact will disagree. |
 | Direction of data | Commands down, snapshots up. | Two-way updates; optimistic UI. | The screen cannot show a state that is not true. |
 | Format of state events | The full snapshot with a revision number. | Deltas. | A missed event is corrected by the next one, and order of arrival does not matter. |
-| Recovery after a JavaScript reload | `getSnapshot()` on startup. | Rely on the next event. | The UI shows the real state at once, even during a call. |
+| Recovery after a JavaScript reload | A snapshot method per state (`getConnectionSnapshot()`, `getCallSnapshot()`, `getDiscoverySnapshot()`), called on startup. | Rely on the next event. | The UI shows the real state at once, even during a call. |
 | Meaning of a command's promise | It resolves when the command is accepted. | It resolves when the work is finished. | State stays the one place that says what is true. |
 | Bridge technology | Turbo Native Module and Fabric Native Component with Codegen. | The legacy bridge. | A mismatch between TypeScript and Kotlin fails the build, not the app. |
 | Video rendering | A native view; JavaScript only places it. | Send frames to JavaScript. | A frame is megabytes, thirty times a second. |
@@ -84,7 +84,7 @@ One row per decision: what we chose, what else we considered, and why. Decisions
 | State modelling | Two state machines: connection and call. | Boolean flags. | The app is always in one known state, and the two things fail independently. |
 | Illegal transitions | Refused and logged. | Throw; ignore silently. | A bug is visible but cannot crash the call. |
 | End of a call | `ENDED` keeps the reason; one cleanup function for every path. | Return straight to idle; cleanup per path. | The UI can show why, and nothing leaks through a forgotten path. |
-| Socket recovery | Exponential backoff, plus an immediate retry when the network returns. | Fixed interval; no retry. | Fast first retry without hammering a broken network. |
+| Socket recovery | Timed retries with growing waits of 1, 2 and 3 seconds, then every 3 seconds. | Fixed interval; no retry; longer exponential waits; a retry on Android's network callback. | Fast first retry without hammering a broken network. Inside a 30 second window a long wait would waste most of it. |
 | Media recovery | ICE restart on the same peer connection. | Tear down and rebuild the call. | Video resumes without restarting the camera. |
 | Reconnect deadline | 30 seconds, then the call ends with a reason. | Retry forever. | A clear ending is better than an endless spinner. |
 | What is retried | Only failures that can succeed on retry. | Retry everything. | A refusal gives the same answer again. |
@@ -171,9 +171,9 @@ One row per decision: what we chose, what else we considered, and why. Decisions
 | Concurrency | Thread confinement: one call thread owns all state. | Locks and `synchronized`. | Events cannot interleave, so there are no races and no deadlocks. |
 | Callbacks from other threads | They only hand work to the call thread. | Handle in place. | Library callbacks must return quickly and must not touch state. |
 | Timers and retries | Coroutine jobs in an owned scope. | Plain timers; `GlobalScope`. | A job can be cancelled cleanly and cannot outlive its owner. |
-| State representation | A `sealed interface` of immutable `data class`es. | Mutable fields and flags. | A state cannot carry data it should not have. |
-| Transitions | One pure `reduce` function. | Transitions spread through methods. | The table is code that can be read and tested. |
-| Publishing state | A private `MutableStateFlow`, exposed as `StateFlow`. | Public mutable state; listener lists. | Only `CallManager` can change it. |
+| State representation | One immutable `data class` (a snapshot) with an `enum` status. | Mutable fields and flags; a `sealed interface` with one class per state. | The snapshot crosses the bridge as one flat object, and a change is always a whole new value. |
+| Transitions | A table of allowed status changes (`ConnectionTransitions`, `CallTransitions`), checked by the state store on every change. | Transitions spread through methods. | The table is data that can be read and tested, and no code can skip it. |
+| Publishing state | `SnapshotStore`: only the owner can publish, the store sets the revision number, and listeners are called on the call thread for every change. | Public mutable state; `StateFlow`. | Only the owner can change the state, and a short-lived state such as `ENDED` is never skipped, which a conflating flow could do. |
 | Resource release | `Releasable`: idempotent, never throws, reverse order, one path. | Cleanup written per exit path. | Cleanup always finishes, from any direction. |
 | WebRTC factory lifetime | Kept for the life of the app. | Built for every call. | It is expensive and holds no camera or microphone. |
 | Null handling | No `!!`; no `lateinit` for values that may be absent. | Assertions. | A crash is replaced by a compile-time check. |
@@ -184,7 +184,7 @@ One row per decision: what we chose, what else we considered, and why. Decisions
 | Permission checks | Kotlin verifies before using camera or microphone. | Trust JavaScript. | The core does not trust its caller. |
 | Event emission | One observer in the bridge module, tied to the module's life. | Emit from several classes. | No duplicate events after a reload. |
 | Enumerations | Kotlin `enum class`. | Constant strings. | Kotlin enums are safe, unlike TypeScript enums. |
-| Class naming | A role suffix: `Manager`, `Controller`, `Monitor`, `Policy`, `Codec`. | Free naming. | The same word always means the same kind of class. |
+| Class naming | A role suffix: `Manager`, `Session`, `Controller`, `Router`, `Monitor`, `Policy`, `Codec`. | Free naming. | The same word always means the same kind of class. |
 | Compiler warnings | Treated as errors for our own code. | Warnings allowed. | Warnings that do not fail the build pile up. |
 | Kotlin linter | Not added yet. | ktlint or detekt now. | It must first be confirmed to work with this Gradle version. |
 
@@ -203,7 +203,7 @@ One row per decision: what we chose, what else we considered, and why. Decisions
 | Local preview | Mirrored for the front camera only. | Always or never mirrored. | People expect a mirror of themselves, and the real world from the rear camera. |
 | Camera off | A placeholder, driven by `media_state`. | A black rectangle. | The user understands what happened. |
 | Orientation | Portrait only. | Rotation with a landscape layout. | Rotation recreates the screen and the video surfaces. |
-| Screen during a call | Kept awake. | The system timeout. | The screen must not switch off during a call. |
+| Screen during a call | Kept awake. Not implemented yet: see [Limitations](LIMITATIONS.md). | The system timeout. | The screen must not switch off during a call. |
 | Colour meaning | Red for destructive, green for accept and connected, amber for in progress. | Free use. | Meaning stays predictable, and colour is never the only signal. |
 | Accessibility | Touch targets of at least 48; required labels on icon buttons; text contrast 4.5 to 1. | Left for later. | Cheap to do from the start, costly to add afterwards. |
 | Order of work | Function first, polish last. | Polish each screen as it is built. | Logic and look are separate, so polish cannot break behaviour. |

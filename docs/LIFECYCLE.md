@@ -1,182 +1,247 @@
-# Connection handling and lifecycle
+# Lifecycle management
 
-> **Status.** This document describes the intended handling. Nothing here is confirmed on devices yet. Each section is confirmed and extended when its milestone lands: connection handling in M1, call termination in M2 and M3, reconnection in M4, background, permissions, audio and resource release in M5.
+This document explains what the app does when something outside the call changes: the network, the screen, permissions, other apps that want audio or the camera, and the end of a call. How a link is detected as lost and how it is repaired is in [Connection handling](CONNECTION.md).
+
+Which of these behaviours were tested, and how, is in [Testing](TESTING.md).
 
 Contents:
 
-1. [Connection handling and failure cases](#1-connection-handling-and-failure-cases)
-2. [Reconnection](#2-reconnection)
-3. [Call termination from either side](#3-call-termination-from-either-side)
+1. [The requirements and where they are handled](#1-the-requirements-and-where-they-are-handled)
+2. [Network disconnection during a call](#2-network-disconnection-during-a-call)
+3. [Call termination from either device](#3-call-termination-from-either-device)
 4. [Background and foreground](#4-background-and-foreground)
 5. [Permission denial and recovery](#5-permission-denial-and-recovery)
-6. [Audio focus and interruptions](#6-audio-focus-and-interruptions)
-7. [Resource release](#7-resource-release)
-8. [Prevention of duplicate listeners and leaks](#8-prevention-of-duplicate-listeners-and-leaks)
-9. [Threading model](#9-threading-model)
+6. [Audio interruptions](#6-audio-interruptions)
+7. [Camera trouble](#7-camera-trouble)
+8. [Release of resources](#8-release-of-resources)
+9. [No duplicate listeners, no leaks](#9-no-duplicate-listeners-no-leaks)
 
-## 1. Connection handling and failure cases
+## 1. The requirements and where they are handled
 
-The signaling link has its own state machine: `IDLE`, `STARTING`, `LISTENING`, `CONNECTING`, `CONNECTED`, `RECONNECTING`, `FAILED`. The current state is always visible on the connection screens. The full table is in [Architecture](ARCHITECTURE.md#9-state-machines).
+| Requirement of the assignment | Section | Main classes |
+|---|---|---|
+| Handle network disconnection during calls | 2 | `CallManager`, `ClientLink`, `HostSession`, `PeerLink` |
+| Handle call termination from either device | 3 | `CallManager`, `CallForegroundService` |
+| Handle app background and foreground transitions | 4 | `CallForegroundService`, `CallServiceController`, `AppVisibilityMonitor`, `LocalMediaControls` |
+| Handle camera and microphone permission denial | 5 | `permissions.service.ts`, `useMediaCommand`, `MediaPermissionChecker` |
+| Handle audio interruptions | 6 | `AudioRouter`, `LocalMediaControls` |
+| Release camera, audio and WebRTC resources properly | 8 | `CallManager.finish`, `WebRtcMediaSession`, `LocalMedia`, `PeerLink`, `AudioRouter` |
+| Prevent duplicate event listeners and resource leaks | 9 | `P2PCallModule`, `eventBridge.ts`, `bootstrap.ts`, `CallTimers` |
 
-- **Host.** Starting the server moves `IDLE` to `STARTING` and then `LISTENING`. If the port is busy or there is no network, the state becomes `FAILED` with a reason. Stopping the server returns to `IDLE` from any state.
-- **Client.** Connecting opens the socket and sends `join`. A `join_ack` moves the state to `CONNECTED`. A refusal, an unreachable Host or a missing answer moves it to `FAILED` with a reason. Automatic retries are added in M4.
-- **Keep-alive.** WebSocket ping and pong frames run on the open socket. A missing pong marks the link as dead, because a TCP connection does not notice a Wi-Fi drop by itself.
+One design choice supports all of them: the call lives in Kotlin objects that are created once per process ([Architecture](ARCHITECTURE.md#5-object-lifetimes-and-dependency-injection)), and all of its state is handled on one thread ([Architecture](ARCHITECTURE.md#9-threading-the-call-thread)). The screen only draws state, so no screen event can break a call.
 
-| Case | Handling |
-|---|---|
-| Wrong room ID | `join_reject (ROOM_NOT_FOUND)`. The Client goes to `FAILED` with that reason. No retry. |
-| A second Client tries to join | `join_reject (ROOM_FULL)`. |
-| Wrong IP, or the Host's server is not running | `FAILED` with `E_CONNECT_FAILED`, or `E_CONNECT_TIMEOUT` after 5 seconds. The form stays filled in, so the user can correct it and try again. |
-| The Host accepts the socket but never answers `join` | `FAILED` with `E_CONNECT_TIMEOUT` after 5 seconds. |
-| Different app versions | `join_reject (VERSION_MISMATCH)`. |
-| Broken JSON or an unknown message type | Logged and ignored. The connection stays open. |
-| The Host stops the server | The Host sends `leave` and closes. The Client shows `E_HOST_CLOSED` and does not retry. |
-| The Client disconnects | The Client sends `leave` and closes. The Host returns to `LISTENING` and the room stays open. |
-| The same Client joins again on a new socket | The Host recognises its `peerId`, closes the old socket and answers `join_ack` with `resumed: true`. |
-| The link is lost without a goodbye | The socket closes or the ping fails. Today the Host returns to `LISTENING` and the Client goes to `FAILED` with `E_CONNECTION_LOST`. With M4 both sides first pass through `RECONNECTING` for the reconnection window. |
+## 2. Network disconnection during a call
 
-**Refused commands and later failures are two different things.** A command that is not valid in the current state (start hosting twice, connect while hosting) is refused at once: its promise rejects with a code and the user sees a short message. A failure that happens later (Host not found, link lost) is part of the state: the snapshot carries `FAILED` and an error code, and the screen shows it for as long as it is true.
+A call uses two links, and each has its own recovery. The details, the state tables and the timeouts are in [Connection handling](CONNECTION.md). In short:
 
-**Confirmed in M1** on an emulator against a simulated peer: every row of the table above except the last, the state surviving a JavaScript reload, and one event per change after the reload (no duplicate listeners). Two real phones are checked together with M2.
+| What happens | What the user sees | What the app does |
+|---|---|---|
+| Wi-Fi drops for a moment | "Reconnecting…" on the call screen. The call screen stays. | The call goes to `RECONNECTING`. Camera, microphone and peer connection stay open. |
+| The network returns within 30 s | Video and audio continue | The Client rejoins the Host's room with the same peer ID, then negotiates a new media path (ICE restart). The call returns to `ACTIVE`. |
+| The network does not return within 30 s | The call screen closes with "The call ended because the connection was lost." | The call ends with `CONNECTION_LOST`. Everything is released. |
+| Only the WebSocket drops; media still flows | Nothing changes in the call | The call stays `ACTIVE`. The link has 30 s to come back. |
+| The other app is killed | "Reconnecting…", then the call ends after the window | The same path as a lost network. The app cannot tell the two apart. |
 
-Every wait has a timeout. The values are in one Kotlin `Config` object and are listed in [Architecture](ARCHITECTURE.md#timeouts).
+A clear ending after 30 seconds was chosen over retrying forever. An endless "Reconnecting…" screen keeps the camera, the microphone and the battery in use for a call that will not come back.
 
-## 2. Reconnection
+## 3. Call termination from either device
 
-Two layers can break, and each has its own repair.
+**Ways a call ends.**
 
-**The signaling socket.**
+| Trigger | Phone that triggers | Other phone |
+|---|---|---|
+| "End call" during a call | Sends `call_end`, ends with `LOCAL_HANGUP` | Receives `call_end`, ends with `REMOTE_HANGUP` |
+| "Cancel" while it rings (caller) | Sends `call_end`, ends with `LOCAL_HANGUP` | Incoming call screen closes, `CANCELLED` |
+| "Decline" (Host) | Sends `call_reject`, ends with `REJECTED` | Ends with `DECLINED` |
+| "End call" in the notification | The same as "End call" on the screen | |
+| Nobody answers for 30 s | The caller sends `call_end`, ends with `NO_ANSWER` | Incoming call screen closes |
+| The app is swiped away during a call | Sends `call_end` and `leave`, then the process ends | Receives both. The call ends with `REMOTE_HANGUP` and the connection ends too. |
+| A link cannot be recovered | Ends with `CONNECTION_LOST` | The same, by its own timer |
 
-- The Client retries with exponential backoff: 1, 2, 4, 8, 8 seconds.
-- A network callback from Android triggers an immediate retry when the network returns.
-- After reconnecting, the Client sends `join` with the same `peerId`. The Host recognises the device and answers `join_ack` with `resumed: true`.
-- The Host keeps the room open and waits. It does not dial out.
+Both phones use the same code for ending: every path calls `CallManager.finish`, which releases everything (section 8). The two phones do not need to agree on anything for cleanup to happen. Each cleans up by itself, also when the `call_end` message never arrives.
 
-**The media path.**
+**Edge cases.**
 
-- When WebRTC reports the ICE connection as disconnected, the call state becomes `RECONNECTING` and the screen shows a banner. A short loss often heals by itself.
-- If it does not heal, or the network changed, the Client performs an ICE restart. The peer connection, the camera and the tracks stay alive, so video resumes without rebuilding the call.
-- Only the Client starts an ICE restart. A fixed offerer means two offers can never collide.
+- **Both press "End call" at the same moment.** Each phone ends its own call and then receives a `call_end` for a call that no longer exists. The message carries a `callId` that is not the current one and is dropped.
+- **A button is pressed twice.** `endCall()` with no call does nothing. A second `acceptCall()` is refused with `E_INVALID_STATE`, because the call is no longer ringing.
+- **A late message from an earlier call.** It carries the old `callId` and is dropped.
+- **The Android back button on the call screen** is switched off (`useBlockHardwareBack`). A call screen closes only when the call is over, so a running call cannot be hidden by accident.
+- **The other phone vanishes without a message** (battery empty, app killed). Its silence is found by the keep-alive and by WebRTC, and the call ends after the reconnect window with `CONNECTION_LOST`.
 
-**The deadline.** If either layer is still broken after 30 seconds, the call ends with the reason "network lost". An endless "Reconnecting" screen is worse than a clear ending.
+**The app is swiped away.** While a call has the camera or microphone open, the foreground service is running, and Android tells it when the user removes the app from the recent apps list (`CallForegroundService.onTaskRemoved`). The service ends the call (`call_end`), closes the connection (`leave`), and the process ends. The other phone learns at once that the call is over.
 
-**What is not retried.** A refusal (`ROOM_NOT_FOUND`, `ROOM_FULL`, `VERSION_MISMATCH`), a `leave` from the other side, and a disconnect the user asked for.
+Without a running call there is no service, so a Host that is only waiting, or whose call is only ringing, cannot say goodbye when it is swiped away. The Client then sees a lost link and gives up after 30 seconds. See [Limitations](LIMITATIONS.md).
 
-**Known gap.** If the Host receives a new IP address after it rejoins the Wi-Fi network, the Client's retries go to the old address and fail. See [Limitations](LIMITATIONS.md).
-
-## 3. Call termination from either side
-
-- Either phone can end the call. `endCall()` moves the local state to `ENDED` and sends `call_end` with a reason. The other phone receives `call_end` and moves to `ENDED` too.
-- The caller can cancel while ringing. The Host's incoming call screen closes.
-- If the Host stops the server during a call, it sends `call_end` and `leave` and then closes. The Client ends the call and does not retry.
-- A command pressed twice (for example Accept) is an illegal transition the second time. It is refused and logged.
-- If nobody answers within 30 seconds, the Client ends the call with "no answer" and tells the Host.
-- If both sides press End at the same moment, each receives a `call_end` while already in `ENDED`. The late message is ignored.
-- A late message from an earlier call carries a different `callId`. It is dropped and logged.
-- If the other app disappears without sending `call_end`, the reconnect window expires and the call ends with "network lost".
-- `ENDED` keeps the reason, so the screen can say why the call ended.
-
-**Every path into `ENDED` runs the same single cleanup function.** There is one way out of a call, so a resource cannot leak through a forgotten path. See [Resource release](#7-resource-release).
+**Process death.** If Android kills the process or the app crashes, the call is gone. The service is declared `START_NOT_STICKY`: Android does not start it again, because a "Call in progress" notification without a call would be a lie. The other phone ends its call through the reconnect window.
 
 ## 4. Background and foreground
 
-- **The call does not depend on the JavaScript runtime.** All call state and all call logic live in the Kotlin core, which is created at application scope. React Native can pause JavaScript in the background or recreate the bridge module. Neither ends the call.
-- **Foreground service.** During a call a foreground service with a notification tells Android that the process is doing work the user knows about. Android then does not stop the process or cut the camera and microphone while the app is in the background. The service starts when a call starts and stops when the call ends.
-- **Going to the background during a call.** The call continues, because the core and the service keep running.
-- **Returning to the foreground.** The stores were kept current by snapshot events, so the screen shows the real state. Permission status is read again (see section 5).
-- **JavaScript reload during a call.** The startup routine subscribes to events and then asks Kotlin for the current snapshot. The call screen reappears for the live call.
-- **Screen.** The screen stays awake during a call. The app is locked to portrait, so rotation does not recreate the activity or the video surfaces.
+**The call does not depend on the screen.** Call state and call logic are in Kotlin objects with the lifetime of the process. React Native may pause JavaScript in the background or create the bridge module again. Neither ends a call.
 
-- **Video in the background.** Audio continues. Video capture is paused while the app is not visible, and resumes when it returns. The other side is told through `media_state`, so it shows a placeholder and not a frozen frame. Reason: the user cannot see what the camera is sending, and a paused camera saves battery.
+**Foreground service.** Android stops the work of an app soon after it leaves the screen, and it closes camera and microphone for apps in the background. A foreground service tells Android, and the user, that the app is doing something the user asked for.
 
-**Limitation.** The Host must be in the foreground to receive a call. The foreground service runs during a call, not while the Host is idle. See [Limitations](LIMITATIONS.md).
+| Property | Value |
+|---|---|
+| Class | `service/CallForegroundService.kt`, started and stopped by `CallServiceController` |
+| Runs while the call status is | `OUTGOING`, `CONNECTING`, `ACTIVE`, `RECONNECTING`: the statuses with camera or microphone open |
+| Service types | `camera` and `microphone` |
+| Notification | "Call in progress", silent, cannot be dismissed. A tap opens the app. One action: "End call". |
+| Stops | When the call ends. The stop request goes through the service itself. |
+
+- The service holds no call logic. `CallServiceController` only listens to the call state and starts or stops the service. `CallManager` does not know that a service exists.
+- The service starts only after a button press ("Start video call" or "Accept"), when the app is on screen and the permissions are granted. Android requires both for a service of these types.
+- If Android refuses to start the service, the failure is logged and the call goes on for as long as the app stays on screen.
+- On Android 13 and later the notification is visible only if the user allowed notifications. The app asks for this in the same run of dialogs as camera and microphone. The answer does not matter for the call: the service and the call work without a visible notification.
+
+**What happens to media when the app leaves the screen.** `AppVisibilityMonitor` counts the started activities of the app. When none is started (Home button, another app, screen locked), the app counts as not visible.
+
+| Media | In the background | Back in the foreground |
+|---|---|---|
+| Microphone and received audio | Continue. The call can go on as an audio call. | No change |
+| Camera | Closed. The other phone is told with `media_state` and shows "The other camera is off". | Opened again if the user had it on. The other phone is told. |
+| Received video | Still received. Nothing is drawn while the screen is not shown. | Drawn again |
+
+The camera is closed for two reasons: the user cannot see what the camera would send, and a closed camera saves battery. The other phone shows a placeholder and not a frozen last frame.
+
+The user's own choice is kept apart from this temporary reason (`LocalMediaControls`). If the user had switched the camera off before leaving, it stays off after the return. If it was on, it comes back.
+
+**Return to the foreground.** The JavaScript stores were kept current by snapshot events while the app was away, or they are filled by the next event. The screen shows the real state. The permission status is read again (section 5).
+
+**JavaScript reload during a call** (development builds only). The start-up routine subscribes to the events and then asks Kotlin for the current snapshots. The call route opens again for the running call.
+
+**Screen.** The activity is locked to portrait, so turning the phone does not recreate the activity or the video surfaces. While a call is shown the video view keeps the display on (`keepScreenOn`), so the screen does not time out and close the camera in the middle of a call. If the user switches the screen off with the power button, the app counts as not visible and the camera closes as described above. Outside a call the display follows the system timeout. See [Limitations](LIMITATIONS.md).
+
+**Limits.** The Host must have the app on screen to see an incoming call: there is no service and no notification while the Host only waits. See [Limitations](LIMITATIONS.md).
 
 ## 5. Permission denial and recovery
 
-A call needs the camera and the microphone. On Android 13 and later, showing the call notification also needs the notification permission.
+A call needs the camera and the microphone. Both are runtime permissions.
 
-- **Reading the status.** Permission status is a query. It is read when a screen that needs it opens, and read again every time the app returns to the foreground.
-- **Asking.** JavaScript asks the user with React Native's built-in `PermissionsAndroid` API.
-- **Denied.** The call does not start. The user sees why the permissions are needed.
-- **Denied permanently.** Android no longer shows the prompt. The app shows a "permission blocked" view with a button that opens the app's page in system Settings.
-- **Granted in Settings.** When the user returns, the app becomes active and the permission query runs again. The blocked view disappears without any extra step.
-- **Checked twice.** JavaScript asks the user. Kotlin verifies the permission again before it touches the camera or the microphone, and refuses the command with `E_PERMISSION_DENIED` if it is missing. The core does not trust its caller.
+**When the app asks.** At the moment the permission is needed, not at app start: when the Client presses "Start video call" and when the Host presses "Accept". A user who is asked in context understands the request.
 
-- **When we ask.** At the moment the permission is needed, not at app start: when the Client starts a call, and when the Host accepts one. A user who is asked in context understands the request.
-- **Host denies while a call is ringing.** The call cannot be accepted. The incoming call stays on screen until the Host grants the permissions, rejects the call, or the ring timeout ends it.
+**The three states** (`src/features/permissions/`):
 
-## 6. Audio focus and interruptions
+| State | Meaning | What the app does |
+|---|---|---|
+| `GRANTED` | Both are allowed | The command is sent to Kotlin |
+| `DENIED` | Not allowed, and Android will ask again | The command is not sent. A short message says that calls need camera and microphone access. The next press asks again. |
+| `BLOCKED` | The user refused for good. Android no longer shows the dialog. | The screen shows a notice with an "Open settings" button that opens the app's page in the system Settings. |
 
-Audio is handled in the Kotlin core with Android's `AudioManager`, in one class (`AudioController`).
+**Recovery.** The permission status is a query that runs again every time the app returns to the foreground. After the user has allowed the permissions in Settings and comes back, the notice disappears without any further step, and the next press starts the call.
 
-- **Audio mode.** The audio mode is a resource the phone has only one of. It is set for the call and restored when the call ends.
-- **Audio focus.** The app requests audio focus when a call starts and gives it back when the call ends.
-- **Pairs.** The focus request and the mode change are made and undone in the same class. This follows the register and unregister rule in section 8.
-- **Threading.** Audio focus changes arrive on an Android system thread. The callback hands the event to the call thread and returns.
-- **Visible state.** Any change the app makes in response to an interruption (for example muting the microphone) is published as state, so the screen always shows what is true.
+Android answers a silent check only with "granted" or "not granted". Only the answer to a request can say "blocked". The query therefore keeps `BLOCKED` until a check says `GRANTED`, so the notice does not vanish while it is still needed.
 
-- **Audio route.** The call uses the communication audio mode and the loudspeaker by default, as is usual for a video call. Routing to a wired or Bluetooth headset is checked on devices in M5.
-- **Interruption.** When another app or a phone call takes audio focus for a short time, the microphone is muted and the remote audio is silenced. When focus returns, the state from before the interruption is restored. The call itself stays connected.
+**Checked twice.** JavaScript asks the user. Kotlin checks again before it opens the camera or the microphone (`MediaPermissionChecker`) and refuses the command with `E_PERMISSION_DENIED` when a permission is missing. The core does not trust its caller, and opening a camera without permission would crash.
 
-## 7. Resource release
+**Cases.**
 
-A call holds things the phone has only one of: the camera, the microphone, the audio mode, a network port. If one is not given back, the camera stays busy, the system indicator stays on, or the next call fails.
+| Case | Result |
+|---|---|
+| The Client denies | No call is created. Nothing was sent to the Host. |
+| The Host denies while a call rings | The call keeps ringing. The Host can allow and accept, decline, or let the caller's 30 s timer end it. |
+| The caller gives up while the Host's dialog is open | The accept is skipped: the app checks that the call still rings before it sends the command. |
+| Permission is granted but the camera or microphone cannot be opened | Client: `startVideoCall()` is rejected with `E_MEDIA_FAILED` and no call is created. Host, after accept: the call ends with `FAILED`. |
+| The user removes a permission in Settings during a call | Android ends the app's process. This is system behaviour. The other phone ends the call through the reconnect window. |
+
+## 6. Audio interruptions
+
+Audio is handled in one class, `core/audio/AudioRouter.kt`, with Android's `AudioManager`.
+
+**During a call** (`AudioRouter.activate`, called when the call is answered and connecting):
+
+| Step | What | Why |
+|---|---|---|
+| Audio focus | Requests focus for voice communication | Android's way for apps to take turns with audio. Music from another app stops. |
+| Audio mode | `MODE_IN_COMMUNICATION`. The mode before the call is remembered. | Turns on the phone's echo canceller path |
+| Route | A headset if one is connected (wired, USB or Bluetooth), the loudspeaker otherwise | In a video call the phone is held in front of the face, not at the ear |
+
+WebRTC's audio module is created with the hardware echo canceller and noise suppressor switched on (`WebRtcEngine`).
+
+**When another app takes the audio** (an incoming phone call, an alarm):
+
+1. Android reports a loss of audio focus. The callback only posts the event to the call thread.
+2. The microphone is closed. The other phone is told with `media_state` and shows "The other phone is muted".
+3. The call stays connected. Video continues.
+4. When focus returns, the audio mode and the route are set again, because the other app may have changed them. The microphone returns to what the user had chosen.
+
+- The user's choice is kept apart from the interruption, as with the camera in section 4. A user who had muted before the interruption stays muted after it.
+- A request to be quieter for a moment ("duck", for example a notification sound) is ignored. A call keeps going.
+- An interruption that belongs to one call does not carry into the next (`LocalMediaControls.reset`).
+
+**At the end of a call** (`AudioRouter.deactivate`): the route is reset, the mode from before the call is restored, and audio focus is given back. Each step is the mirror of a step in `activate`, in the same class.
+
+Limits of the audio handling are in [Limitations](LIMITATIONS.md): the route is chosen when call audio starts and when focus returns, there is no button to choose it, there is no ringtone, and the local Mute button does not show an interruption.
+
+## 7. Camera trouble
+
+A problem with the camera never ends a call. Audio and the other phone's video are not affected by it.
+
+| Event | Handling |
+|---|---|
+| The camera reports an error | The camera is shown as off (`cameraEnabled: false`), capture is stopped, the other phone is told and shows "The other camera is off". "Camera on" tries again. |
+| Another app takes the camera | The same |
+| The camera delivers no frames for some seconds | Only logged. Frames normally return by themselves. If they do not, "Camera off" and "Camera on" opens the camera again. |
+| Switching the camera fails | Logged. The camera that was in use stays. |
+| The camera cannot be opened when the call starts | The Client's call is not created (`E_MEDIA_FAILED`). On the Host the answered call ends with `FAILED`. |
+
+**"Camera off" really closes the camera.** `LocalMedia.setCameraEnabled(false)` stops capture, so the camera indicator of the phone goes out. Disabling only the video track would keep the camera open and send black frames. While the camera is off, "Flip" is disabled on the screen.
+
+## 8. Release of resources
+
+A call holds things the phone has only one of: the camera, the microphone, the audio mode, audio focus. If one is not given back, the camera stays busy for other apps, the indicator stays on, or the next call fails.
 
 **Rules.**
 
-- Every class that takes a resource implements `Releasable`.
-- `release()` is **idempotent**. A second call does nothing. Cleanup can be triggered from several directions at once, for example when the user hangs up while the network drops.
-- `release()` **never throws**. Each step runs in a wrapper that logs a failure and continues, so one failing step does not leave other resources held.
-- Resources are released in the **reverse order** of their creation, because later ones depend on earlier ones.
-- There is **one path**: `CallManager.releaseCall()`. Every route into `ENDED` goes through it.
+- **One way out.** Every end of a call, from any status and for any reason, goes through `CallManager.finish`. There is no second cleanup path that could be forgotten.
+- **`release()` can be called twice.** A second call does nothing (`Releasable`). Cleanup can start from several directions at once, for example when the user hangs up while the network drops.
+- **`release()` never throws.** Each step runs in a wrapper (`safely`) that logs a failure and continues, so one failing step does not leave the other resources held.
+- **Reverse order of creation.** Users of a resource are removed before the resource.
 
-**Intended order at the end of a call.**
+**The order at the end of a call**, as it is in the code:
 
-1. Cancel timers and pending jobs (ring timeout, reconnect loop).
-2. Detach the video views from the tracks.
-3. Close the peer connection.
-4. Stop and dispose the camera capturer.
-5. Dispose the video and audio sources.
-6. Restore the audio mode and give back audio focus.
-7. Stop the foreground service.
+| # | Step | Where |
+|---|---|---|
+| 1 | All timers are cancelled: ring, connect, ICE restart, reconnect window | `CallTimers.cancelAll` |
+| 2 | `ENDED` with the reason is published. JavaScript closes the call screen. The foreground service is asked to stop. | `CallStateStore`, `CallServiceController` |
+| 3 | The remote video track is taken from its views, then the local one | `VideoRouter.setTrack(…, null)` |
+| 4 | The peer connection is disposed. Queued candidates are dropped. | `PeerLink.release` |
+| 5 | The camera is stopped, then disposed | `LocalMedia.release` |
+| 6 | The video track and the audio track are disposed | `LocalMedia.release` |
+| 7 | The video source and the audio source are disposed. The microphone is free. | `LocalMedia.release` |
+| 8 | The capture thread is disposed | `LocalMedia.release` |
+| 9 | Audio: the route is reset, the earlier audio mode is restored, audio focus is given back | `AudioRouter.deactivate` |
+| 10 | `IDLE` is published. A new call can start. | `CallStateStore` |
 
-The exact disposal order of the WebRTC objects is checked against the library's source when the call is implemented in M2. A wrong order can crash in native code, so this document is updated with the verified order at that point.
+The video views release their own drawing surface when they leave the screen (`RtcVideoLayout.onDetachedFromWindow`).
 
-**What stays alive.** The WebRTC factory and its graphics context are created once and kept for the life of the app. They are expensive to build and hold neither the camera nor the microphone.
+**What stays alive.** The WebRTC factory and its graphics context (`WebRtcEngine`) are created on first use and kept for the life of the process. They are expensive to build and hold neither the camera nor the microphone. The signaling link and the room also stay: after a call the two phones are still connected and can call again.
 
-**How release is verified.**
+**The connection has the same discipline.** `stopLocalServer()`, `disconnectFromHost()` and a failed connection all go through `ConnectionManager.releaseSessions`: a `leave` message is sent when the phone is in a room, the socket or the server is closed, timers are cancelled, and the binding to the local network is removed.
 
-- Each release step writes a log line.
-- The system camera and microphone indicator turns off.
-- `adb shell dumpsys media.camera` shows no client for the app.
-- A second call can be started right after the first.
+**How release was checked.** Each step writes a log line ("Media released", "Call audio off", "Call service stopped"). In the tests these lines appeared after each ended call, and a new call could be started right after. See [Testing](TESTING.md).
 
-## 8. Prevention of duplicate listeners and leaks
+## 9. No duplicate listeners, no leaks
 
-**One subscription to native events.**
+**One subscription to native events in JavaScript.**
 
-- JavaScript subscribes to native events in exactly one place: the startup routine `app/bootstrap.ts`. Components never subscribe to native events. They read stores.
-- The routine returns a cleanup function, and the root component runs it when the app unmounts. In development React runs effects twice and reloads code often. Without cleanup every reload would add one more listener.
-- The routine subscribes first and asks for the current snapshot second. Each snapshot carries a revision number, and a store ignores an older one, so the order of arrival does not matter.
+- `src/native/eventBridge.ts` is the only file that subscribes to native events. Components never do. They read stores.
+- `src/app/bootstrap.ts` connects the events to the stores once and returns one cleanup function. The root component runs the cleanup when it unmounts (`useBootstrap`). A reload during development removes the old subscriptions before new ones are added.
+- The routine subscribes first and asks for the current snapshot second, so a change between the two steps is not lost. Each snapshot has a revision number, and a store ignores a snapshot that is not newer than the one it holds (`createSnapshotStore`).
 
-**One emitter on the native side.**
+**One emitter in Kotlin.**
 
-- The bridge module is the only place that sends events to JavaScript. It observes the core's state flows and emits a snapshot when they change.
-- Observation starts when the module is created and is cancelled when React Native invalidates the module. A reload does not leave an old observer emitting duplicates.
+- `P2PCallModule` is the only class that emits events. It adds one listener to each state store when it is created.
+- React Native calls `invalidate()` before it creates the module again. There the listeners are removed and a running search for Hosts is stopped. A reload does not leave an old module emitting a second copy of every event.
+
+This was checked on an emulator: after a JavaScript reload while hosting, the state was shown again and every change produced exactly one event.
 
 **Register and unregister are a pair.**
 
-- Network callbacks, NSD listeners and audio focus requests are each registered and unregistered in the same class.
-- Every timer is a coroutine job stored in a field and cancelled when its state is left.
-- Every coroutine runs in a scope owned by `CallManager`. Nothing uses a global scope, so nothing outlives its owner.
+- A component that registers a listener in an effect removes it in the cleanup of the same effect (app state, back button, keyboard).
+- In Kotlin, the audio focus request (`AudioRouter`), the NSD registration (`ServiceAdvertiser`) and the NSD search (`HostBrowser`) are each started and stopped in the same class. `AppVisibilityMonitor` registers once and lives as long as the process.
+- Every timer is a stored job, cancelled when its status is left. All timers of a call are cancelled in one call (`CallTimers.cancelAll`).
+- Every coroutine runs in the scope of the call thread. Nothing uses a global scope.
 
-**No references to screens.** The core holds the application context, never an activity. Holding an activity would keep a destroyed screen in memory.
+**Tied to the screen that needs it.** The search for Hosts runs only while the Join screen is open and the phone is not connected (`useHostDiscovery`). It stops when the screen closes.
 
-## 9. Threading model
-
-Native code is called from many threads: React Native threads for commands, the socket library's threads for messages, WebRTC's internal threads for callbacks, Android system threads for network and audio changes, and timers.
-
-- **One thread owns the call.** All call state is read and changed on one dedicated thread, the call thread.
-- **Callbacks only hand over work.** A callback from any other thread does nothing itself. It posts the work to the call thread and returns. This also keeps library callbacks short, which WebRTC requires.
-- **Commands** from JavaScript switch to the call thread, are checked against the state machine, and return acceptance or a typed refusal.
-- **No locks.** On a single thread events run one after another and cannot interleave, so the core needs no locks and cannot deadlock.
+**No reference to a screen.** The core holds the application context, never an activity. Holding an activity would keep a destroyed screen in memory. A video view registers with `VideoRouter` when it enters the window and removes itself when it leaves, so the router never keeps a dead view.

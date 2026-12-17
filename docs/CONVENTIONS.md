@@ -22,7 +22,7 @@ Contents:
 | A2 | Dependencies point downward only. The core has zero React Native imports. | The core can be tested and reused without React Native. |
 | A3 | The bridge has no logic: check arguments, forward, convert types. | A decision in the bridge is hidden from the core and cannot be tested there. |
 | A4 | Commands go down, snapshots come up. No optimistic UI for call state. | The screen can never show a state that is not true. |
-| A5 | Subsystems never call each other. Only `CallManager` coordinates. | The whole call flow reads in one file. A change to one subsystem cannot break another. |
+| A5 | Subsystems never call each other. `ConnectionManager` coordinates the signaling link, `CallManager` coordinates the call, and `CallManager` reaches the link only through the `PeerChannel` interface. | The whole call flow reads in one file. A change to one subsystem cannot break another. |
 | A6 | One state, one owner. | Two writers of the same fact will disagree one day. |
 | A7 | Every boundary crossing is logged with a tag. | A bug can be located from the log alone. |
 | A8 | Core objects live at application scope, never inside a React Native module or a view. | React Native can recreate modules and views. The call must outlive them. |
@@ -295,15 +295,18 @@ Class names end with a word that says what kind of thing the class is:
 
 | Suffix | Means | Example |
 |---|---|---|
-| `Manager` | The coordinator. There is only one. | `CallManager` |
-| `Controller` | Owns and operates one resource | `CameraController`, `AudioController` |
-| `Monitor` | Watches the system and reports changes | `NetworkMonitor` |
-| `Policy` | A pure decision, no side effects | `ReconnectPolicy` |
-| `Codec` | Converts between two formats | `SignalingCodec` |
-| `State`, `Event` | Data only | `CallState`, `CallEvent` |
-| `Mappers` | Converts between layers | `BridgeMappers` |
+| `Manager` | A coordinator. One per area. | `ConnectionManager`, `CallManager`, `DiscoveryManager` |
+| `Session`, `Link` | One connection with its own life | `HostSession`, `ClientSession`, `ClientLink`, `WebRtcMediaSession`, `PeerLink` |
+| `Controller` | Owns and operates one resource | `CallServiceController` |
+| `Router` | Decides where something goes | `AudioRouter`, `VideoRouter` |
+| `Monitor` | Watches the system and reports changes | `AppVisibilityMonitor` |
+| `Policy`, `Transitions` | A pure decision, no side effects | `RoomIdPolicy`, `CallTransitions` |
+| `Codec`, `Parser` | Converts between two formats | `SignalingCodec`, `HostTargetParser` |
+| `Snapshot`, `Message` | Data only | `CallSnapshot`, `SignalingMessage` |
+| `Store` | Holds one state and tells listeners | `SnapshotStore`, `CallStateStore` |
+| `Mapper` | Converts between layers | `CallSnapshotMapper` |
 
-Log tags: `LocalCall/Call`, `LocalCall/Signaling`, `LocalCall/WebRTC`, `LocalCall/Bridge` on the Kotlin side, and `LocalCall/JS/<Area>` on the JavaScript side. Both appear in one timeline in `adb logcat`.
+Log tags: `LocalCall/App`, `LocalCall/Bridge`, `LocalCall/Call`, `LocalCall/Connection`, `LocalCall/Signaling`, `LocalCall/Discovery`, `LocalCall/WebRTC`, `LocalCall/Audio`, `LocalCall/Service` on the Kotlin side, and `LocalCall/JS/<Area>` on the JavaScript side. Both appear in one timeline in `adb logcat`.
 
 ## 8. UI
 
@@ -337,6 +340,6 @@ A rule that depends on people remembering it will be broken. So every rule that 
 
 - `npm run validate` runs the type-check, the lint and the format check.
 - ESLint runs with `--max-warnings 0`. A rule is either an error or switched off.
-- A pre-commit hook (Husky with lint-staged) runs ESLint and Prettier on the staged files and then the type-check. Code that breaks a rule cannot be committed.
+- A pre-commit hook (Husky with lint-staged) runs ESLint and Prettier on the staged files, and the type-check when a TypeScript file is staged. Code that breaks a rule cannot be committed.
 - The ESLint configuration reads the feature folders from disk, so a new feature is covered without a configuration change.
 - Kotlin: compiler warnings are treated as errors for our own code. A deprecated Android API that is still needed for older phones gets `@Suppress` with the reason beside it. Automated style checking on the Kotlin side is lighter than on the JavaScript side (see [Limitations](LIMITATIONS.md)).

@@ -1,389 +1,312 @@
 # Architecture
 
-> **Status.** The design described here is final. Implementation proceeds by milestone (see the status table in the [README](../README.md)). Parts that are not built yet are described as designed, not as working.
+Contents:
+
+1. [Overview](#1-overview)
+2. [The four layers](#2-the-four-layers)
+3. [Why the call logic lives in Kotlin](#3-why-the-call-logic-lives-in-kotlin)
+4. [Inside the core](#4-inside-the-core)
+5. [Object lifetimes and dependency injection](#5-object-lifetimes-and-dependency-injection)
+6. [Who owns which state](#6-who-owns-which-state)
+7. [Data flow: commands down, snapshots up](#7-data-flow-commands-down-snapshots-up)
+8. [The bridge: native methods and events](#8-the-bridge-native-methods-and-events)
+9. [Threading: the call thread](#9-threading-the-call-thread)
+10. [The JavaScript side](#10-the-javascript-side)
+11. [Related documents](#11-related-documents)
 
 ## 1. Overview
 
 LocalCall lets two Android phones on the same local network hold a one-to-one video call.
 
-- One phone is the **Host**. It runs a small signaling server inside the app and waits for a call.
-- The other phone is the **Client**. It connects to the Host, joins its room and starts the call.
+- One phone is the **Host**. It runs a small signaling server inside the app, shows a room code, and waits for a call.
+- The other phone is the **Client**. It finds the Host on the network or takes its address from the user, joins the room and starts the call.
 - After signaling, audio and video travel **directly** between the two phones with WebRTC.
 
 The constraint that shapes the design: **no cloud backend, no hosted signaling service, no STUN server and no TURN server.** Everything runs on the two phones.
 
-The app is a React Native app with a native Android core written in Kotlin. React Native draws the screens. Kotlin owns the call.
+The app is a React Native app (TypeScript, New Architecture) with a native Android core written in Kotlin. React Native draws the screens. Kotlin owns the connection and the call.
 
 ## 2. The four layers
 
 ```mermaid
 flowchart TD
-    UI["UI layer: screens and components (TypeScript, React)"]
-    APP["App layer: stores, hooks, services (TypeScript)"]
-    BRIDGE["Bridge layer: P2PCallModule and RTCVideoView (TypeScript spec and Kotlin)"]
-    CORE["Core layer: CallManager and subsystems (Kotlin, no React Native imports)"]
+    subgraph JS["JavaScript, TypeScript"]
+        UI["UI layer<br/>screens and components"]
+        APP["App layer<br/>screen hooks, stores, selectors, native service"]
+    end
+    subgraph BR["Bridge layer, TypeScript specs and Kotlin"]
+        VIEW["RTCVideoView<br/>Fabric Native Component: draws video"]
+        MOD["P2PCallModule<br/>Turbo Native Module: commands and events"]
+    end
+    subgraph AND["Android components"]
+        FGS["CallForegroundService"]
+        VIS["AppVisibilityMonitor"]
+    end
+    subgraph CORE["Core layer, Kotlin, no React Native imports"]
+        DISC["DiscoveryManager<br/>NSD advertise and search"]
+        CONN["ConnectionManager<br/>signaling link, room, reconnection"]
+        CALL["CallManager<br/>call state machine, timers"]
+        AUDIO["AudioRouter<br/>audio mode, focus, route"]
+        MEDIA["WebRtcMediaSession and VideoRouter<br/>peer connection, camera, microphone, video tracks"]
+    end
+    PEER(["The other phone"])
     UI --> APP
-    APP --> BRIDGE
-    BRIDGE --> CORE
+    UI --> VIEW
+    APP -- "commands" --> MOD
+    MOD -- "snapshot events" --> APP
+    MOD --> DISC
+    MOD --> CONN
+    MOD --> CALL
+    FGS --> CALL
+    VIS --> CALL
+    CALL --> CONN
+    CALL --> AUDIO
+    CALL --> MEDIA
+    VIEW --> MEDIA
+    DISC -. "NSD" .- PEER
+    CONN -- "WebSocket: JSON signaling" --- PEER
+    MEDIA == "WebRTC: audio and video" === PEER
 ```
 
 | Layer | Job | Location |
 |---|---|---|
-| UI | Shows state and reports user taps. | `src/features/*/screens`, `src/features/*/components`, `src/shared/ui` |
-| App | Stores that mirror native state, hooks, services. The only JavaScript that talks to the bridge. | `src/features/*/hooks`, `src/features/*/store`, `src/native`, `src/app` |
-| Bridge | Translates types between JavaScript and Kotlin. Contains no decisions. | `src/native/specs`, Kotlin `bridge/` |
-| Core | Signaling, WebRTC, discovery, connection handling, foreground service, all state. | Kotlin `core/` |
+| UI | Shows state and reports user taps. Holds no logic. | `src/features/*/screens`, `src/features/*/components`, `src/shared/ui` |
+| App | Screen hooks, stores that mirror native state, selectors, and the one service that talks to the bridge. | `src/features/*/hooks`, `src/features/*/store`, `src/native`, `src/app` |
+| Bridge | Translates between JavaScript and Kotlin. Contains no decisions. | `src/native/specs`, Kotlin `bridge/` |
+| Core | Signaling, connection handling, call state, WebRTC, audio, discovery. All state lives here. | Kotlin `core/`, plus `service/` for the Android service |
 
-A layer may know only the layer directly below it. The core knows nothing about React Native. The UI knows nothing about the bridge.
+A layer knows only the layer directly below it. The core has no React Native import (the only Kotlin files that import React Native are in `bridge/`, plus `MainActivity` and `MainApplication`). The UI does not import the bridge.
 
-### Why the call logic lives in Kotlin
+## 3. Why the call logic lives in Kotlin
 
-We considered three options: call logic in JavaScript with a thin native toolbox, call logic in Kotlin with JavaScript drawing screens, and a split with signaling in JavaScript and media in Kotlin. We chose the second.
+Three designs were considered:
 
-- **Lifetime.** The JavaScript engine can pause in the background and is discarded on reload. Kotlin code held alive by a foreground service keeps running.
-- **One owner.** If both sides held parts of the call state, they would have to be kept in sync.
-- **Fewer crossings.** SDP and ICE messages never cross between the two languages.
+| Design | Description | Decision |
+|---|---|---|
+| JavaScript-heavy | Call logic in TypeScript on top of a ready-made WebRTC library for React Native | Not chosen |
+| Split | Signaling in JavaScript, media in Kotlin | Not chosen |
+| **Native-heavy** | Connection, signaling, call state and media in Kotlin. JavaScript draws screens and sends commands. | **Chosen** |
 
-The cost is more Kotlin code, and Kotlin changes need a rebuild.
+Reasons:
 
-## 3. Inside the core
+- **Lifetime.** The JavaScript runtime can be paused in the background and is thrown away on a reload. Kotlin objects that a foreground service keeps alive continue to run. A call must not depend on the screen.
+- **One owner.** If JavaScript and Kotlin each held a part of the call state, the two parts would have to be kept in step, and two writers of one fact will disagree at some point.
+- **Fewer crossings.** Offers, answers and candidates never cross between the two languages. Only user commands and state snapshots do.
+- **The assignment.** It asks for native Android integration in Kotlin for camera, audio and video, and for native methods and events exposed to React Native. In this design that is the natural shape of the code, not an add-on.
+
+The cost: more Kotlin code, and a Kotlin change needs a rebuild of the app.
+
+## 4. Inside the core
+
+Kotlin sources are in `android/app/src/main/java/com/localcall/`.
+
+| Package | Main classes | Job |
+|---|---|---|
+| `core/common` | `CallThread`, `SnapshotStore`, `Config`, `ErrorCode`, `AppError`, `Logger`, `Releasable` | The shared base: one thread, one state holder, every number, every error code, one way to log |
+| `core/signaling` | `SignalingServer`, `SignalingClient`, `SignalingCodec`, `SignalingMessage` | The WebSocket and the JSON messages. Reports "a message arrived". Makes no decisions. |
+| `core/connection` | `ConnectionManager`, `HostSession`, `ClientLink`, `ClientSession`, `ConnectionTransitions`, `LocalNetworkBinder`, `LocalAddressResolver`, `RoomIdPolicy`, `HostTargetParser`, `PeerChannel` | The signaling link: Host and Client roles, the room, the connection state machine, reconnection |
+| `core/call` | `CallManager`, `CallTransitions`, `CallTimers`, `CallNegotiation`, `LocalMediaControls`, `MediaPermissionChecker` | The call: its state machine, timers, and what each message and each media event means |
+| `core/webrtc` | `WebRtcEngine`, `WebRtcMediaSession`, `PeerLink`, `LocalMedia`, `VideoRouter`, `MediaSession` | WebRTC: factory, peer connection, camera and microphone, and the routing of video tracks to views |
+| `core/audio` | `AudioRouter` | Android audio mode, audio focus and the output route |
+| `core/discovery` | `DiscoveryManager`, `ServiceAdvertiser`, `HostBrowser`, `ServiceNaming` | Android NSD: the Host advertises its room, the Client searches |
+| `core/lifecycle` | `AppVisibilityMonitor` | Reports when the app leaves the screen and when it returns |
+| `service` | `CallForegroundService`, `CallServiceController` | Keeps the process, camera and microphone alive during a call |
+| `bridge` | `P2PCallModule`, `P2PCallPackage`, three snapshot mappers, `video/RTCVideoViewManager`, `video/RtcVideoLayout` | The Turbo Native Module and the native video view |
+| `di` | `AppContainer` | Builds every core object once |
+
+How the parts are connected:
+
+- **Two coordinators, one direction.** `ConnectionManager` owns the signaling link. `CallManager` owns the call. `CallManager` uses the connection through a small interface, `PeerChannel` (send a call message, receive call messages, read the connection state). The connection layer knows nothing about calls.
+- **Interfaces at the seams.** `CallManager` talks to media through the interface `MediaSession`, and no WebRTC type crosses it. It does not know whether the phone is the Host or the Client beyond the role in the connection snapshot.
+- **Subsystems do not know each other.** `signaling` does not import `webrtc`. `webrtc` does not import `signaling`. `CallNegotiation` is the one small class that turns a media event into a signaling message and back.
+- **Followers listen to state.** `DiscoveryManager` listens to the connection state and advertises the room while the phone hosts. `CallServiceController` listens to the call state and runs the foreground service while a call has the camera or microphone open. Neither is called by the managers.
+
+## 5. Object lifetimes and dependency injection
 
 ```mermaid
 flowchart TD
-    CM["CallManager: the only coordinator"]
-    SIG["signaling: socket and messages"]
-    RTC["webrtc: peer connection, camera, audio"]
-    DISC["discovery: NSD advertise and browse"]
-    CONN["connection: network monitor and retry policy"]
-    SVC["service: foreground service and notification"]
-    CM --- SIG
-    CM --- RTC
-    CM --- DISC
-    CM --- CONN
-    CM --- SVC
-```
-
-- Each subsystem does one job and does not know the others exist. `signaling` does not import `webrtc`. It only reports "a message arrived".
-- `CallManager` listens to all of them and decides what happens next. Example: signaling reports an offer, `CallManager` asks webrtc for an answer, then asks signaling to send it.
-- `CallManager` is a facade (one entry point for the bridge) and a mediator (parts talk through it, not to each other).
-- `CallManager` and the subsystems are created once in `AppContainer` and live as long as the app process. The bridge module only holds a reference, because React Native can recreate a module on reload.
-
-```mermaid
-flowchart TD
-    APPL["Application: process lifetime"]
-    CONT["AppContainer"]
-    CMG["CallManager"]
-    MOD["P2PCallModule: may be recreated"]
-    VIEW["RTCVideoView: created and destroyed with screens"]
-    FGS["CallForegroundService: alive during a call"]
+    APPL["MainApplication<br/>lives as long as the process"]
+    CONT["AppContainer<br/>builds every core object once"]
+    CORE["CallThread, ConnectionManager, CallManager,<br/>DiscoveryManager, VideoRouter, WebRtcEngine"]
+    MOD["P2PCallModule<br/>React Native may create it again on a reload"]
+    VIEW["RTCVideoView<br/>created and destroyed with its screen"]
+    FGS["CallForegroundService<br/>runs while a call has media open"]
+    SESS["WebRtcMediaSession<br/>one per call"]
     APPL --> CONT
-    CONT --> CMG
-    MOD --> CMG
-    VIEW --> CMG
-    FGS --> CMG
+    CONT --> CORE
+    MOD -. "holds a reference" .-> CORE
+    VIEW -. "holds a reference" .-> CORE
+    FGS -. "holds a reference" .-> CORE
+    CORE --> SESS
 ```
 
-All call state is read and changed on one dedicated thread, the call thread. Callbacks from WebRTC, the socket library and Android hand their work to that thread. See [Lifecycle](LIFECYCLE.md#9-threading-model).
+- **Dependency injection is manual.** `AppContainer` (`di/AppContainer.kt`) is the composition root: the only place where core objects are constructed. Every class receives what it needs through its constructor. With about fifteen classes and one lifetime, a framework such as Hilt would add build risk and no benefit.
+- **The core has application lifetime.** `MainApplication` holds the container. The bridge module, the video views and the service only hold references to it. This is why a JavaScript reload, a screen change or a destroyed activity does not end a call.
+- **The WebRTC engine is created on first use and kept.** `WebRtcEngine` holds the EGL context and the `PeerConnectionFactory`. It is expensive to build and holds no camera and no microphone, so it stays for the life of the process.
+- **Media objects live for one call.** `WebRtcMediaSession` (camera, microphone, peer connection) is created when a call starts or is answered and released when it ends.
+- **The core holds the application `Context`, never an activity.** A reference to an activity would keep a destroyed screen in memory.
 
-## 4. Who owns which state
+## 6. Who owns which state
 
-"Owner" means the only place allowed to change the state. Everyone else holds a read-only copy.
+"Owner" means the only place that may change the state. Everyone else holds a read-only copy.
 
 | State | Owner | Reason |
 |---|---|---|
-| Connection state (listening, connected, reconnecting) | Kotlin core | Tied to sockets and network callbacks. |
-| Call state (ringing, active, ended) | Kotlin core | Tied to the peer connection. Must survive the background. |
-| Media state (mic muted, camera off, front or rear camera) | Kotlin core | The truth is the track and the capturer. |
-| Discovered hosts | Kotlin core | Comes from Android NSD callbacks. |
-| Which screen is showing | JavaScript | A UI concern. |
-| Text typed in a form | JavaScript | Not real until submitted. |
-| Theme | JavaScript | A UI concern. |
+| Connection state (role, status, room code, address, error) | Kotlin, `ConnectionManager` | Tied to sockets and timers |
+| Call state (status, call ID, end reason) | Kotlin, `CallManager` | Tied to the peer connection. Must survive the background. |
+| Media state (microphone, camera, front or rear, and the same for the other phone) | Kotlin, `CallManager` | The truth is the track and the camera |
+| Discovered Hosts | Kotlin, `DiscoveryManager` | Comes from Android NSD callbacks |
+| Camera and microphone permission status | Android. JavaScript keeps it as a query result. | Android is the only source |
+| Which screen is showing | JavaScript | A UI concern. The call screen follows the call state. |
+| Text typed into a form | JavaScript | Not real until it is submitted |
 
-## 5. Data flow: commands down, snapshots up
+Each Kotlin state is one immutable snapshot (`ConnectionSnapshot`, `CallSnapshot`, `DiscoverySnapshot`) held in a `SnapshotStore`. The store gives every new snapshot the next revision number and tells its listeners.
+
+## 7. Data flow: commands down, snapshots up
 
 Data moves in one loop, always in the same direction. The mute button is the simplest example.
 
 ```mermaid
 sequenceDiagram
     actor User
-    participant UI as UI component
-    participant Hook as Feature hook and service
-    participant Bridge as Bridge module
-    participant Core as CallManager
+    participant UI as Call screen
+    participant Hook as useCallActions and useNativeCommand
+    participant Mod as P2PCallModule
+    participant Core as CallManager on the call thread
     participant Store as Call store
-    User->>UI: taps mute
-    UI->>Hook: toggleMicrophone
-    Hook->>Bridge: command, returns a promise
-    Bridge->>Core: toggleMicrophone
-    Core->>Core: disable audio track and update state
-    Bridge-->>Hook: promise resolves, command accepted
-    Core-->>Bridge: new state
-    Bridge-->>Store: snapshot event
-    Store-->>UI: re-render, icon shows muted
+    User->>UI: taps Mute
+    UI->>Hook: media.toggleMicrophone
+    Hook->>Mod: toggleMicrophone, returns a promise
+    Mod->>Core: posted to the call thread
+    Core->>Core: closes the microphone, publishes a new snapshot
+    Mod-->>Hook: promise resolves, the command was accepted
+    Core-->>Mod: listener receives the snapshot
+    Mod-->>Store: onCallSnapshot event, revision 42
+    Store-->>UI: re-render, the button shows Unmute
+    Core->>Core: sends media_state to the other phone
 ```
 
-- **The UI does not flip its own icon.** It waits for the state from Kotlin. If the mute failed, the icon does not lie.
+- **The UI does not flip its own button.** It waits for the state from Kotlin. If the command failed, the button does not lie.
 - **Snapshots, not deltas.** Every event carries the full current state. JavaScript replaces its copy. A missed event is corrected by the next one.
-- **Revision numbers.** Kotlin numbers every snapshot. A store ignores a snapshot that is older than the one it holds, so the order of arrival does not matter.
-- **Re-sync.** The bridge offers a snapshot method per state (`getConnectionSnapshot()` for the connection). JavaScript calls it once on startup, after it has subscribed to events. After a JavaScript reload the UI shows the real state, even during a call.
-- **What a command's promise means.** It resolves when Kotlin has accepted the command, not when the work is finished. Progress is read from state. A refused command rejects with a typed error code.
-- **Navigation follows state.** The root navigator reads the call state and decides which screens exist. There is no imperative navigation for calls.
+- **Revision numbers.** Kotlin numbers every snapshot. A JavaScript store ignores a snapshot whose revision is not higher than the one it holds (`createSnapshotStore`), so the order of arrival does not matter.
+- **Re-sync.** At start-up JavaScript first subscribes to the events and then asks for the current snapshot (`getConnectionSnapshot`, `getCallSnapshot`, `getDiscoverySnapshot`). After a JavaScript reload the UI shows the real state, even during a call.
+- **What a command's promise means.** It resolves when Kotlin has accepted the command, not when the work is finished. Progress is read from state. A refused command rejects with an error code.
+- **Navigation follows state.** One hook (`useCallRouteSync`) opens the call screen when a call exists and closes it when the call is over. No button handler navigates to or from the call screen. The incoming call screen on the Host opens this way.
 
-Across the bridge this is the MVI pattern: a command is the intent, the Kotlin snapshot is the model, and React components are the view. On the JavaScript side a screen and its screen hook form a view and a view model.
+Across the bridge this is the MVI pattern: a command is the intent, the Kotlin snapshot is the model, and the React components are the view. On the JavaScript side a screen and its screen hook form a view and a view model.
 
 ### How errors travel
 
 | Kind | Example | Path |
 |---|---|---|
-| Command refused | `startVideoCall()` while not connected | The promise rejects with a typed error code. |
-| Failure over time | Network lost, ICE failed, peer gone | It becomes state: `ENDED` with a reason. |
-| Programming error | Unexpected exception | Caught at the layer boundary, logged with its tag, converted to a safe state. |
+| Command refused | `startVideoCall()` while not connected | The promise rejects with an error code (`E_NOT_CONNECTED`). One global handler logs it and shows the text. |
+| Failure over time | The network is lost, the other phone is gone | It becomes state: connection `FAILED` with an `errorCode`, or call `ENDED` with an `endReason`. |
+| Unexpected exception | A bug | Caught at the boundary (`P2PCallModule.runCommand`, every task on the call thread), logged, and reported as `E_UNKNOWN`. It cannot crash the app from the call thread. |
 
-Errors are codes, not sentences. One TypeScript file maps each code to the text the user sees.
+Errors are codes, not sentences. One TypeScript file (`src/shared/constants/errorMessages.ts`) maps each code to the text the user sees. The list of codes is in [Connection handling](CONNECTION.md#11-error-codes).
 
-## 6. The bridge
+## 8. The bridge: native methods and events
 
-React Native's New Architecture offers two kinds of connection, and we use both.
+React Native's New Architecture offers two kinds of connection to native code. The app uses both.
 
 | Part | Kind | Purpose |
 |---|---|---|
-| `P2PCallModule` | Turbo Native Module | Commands from JavaScript and state events to JavaScript. |
-| `RTCVideoView` | Fabric Native Component | A native view that draws the local or remote video. |
+| `P2PCall` (`P2PCallModule`) | Turbo Native Module | Commands from JavaScript and state events to JavaScript |
+| `RTCVideoView` (`RTCVideoViewManager`) | Fabric Native Component | A native view that draws the local or the remote video |
 
-- We write one TypeScript spec file for each. Codegen reads the spec and produces a Kotlin base class that our Kotlin class must implement. If the two sides disagree, the build fails.
-- The bridge contains no decisions. It posts each command to the core's call thread, settles the promise, and converts Kotlin objects to JavaScript objects. A promise resolves when the core has accepted the command; progress and later failures arrive as snapshots.
-- **Why video needs a native view.** A video frame is megabytes of pixels, thirty times a second. It cannot be sent to JavaScript. Frames are drawn natively onto a surface. JavaScript only decides where the view sits and which stream it shows (`local` or `remote`).
+One TypeScript spec file exists for each (`src/native/specs/NativeP2PCall.ts`, `src/native/specs/RTCVideoViewNativeComponent.ts`). Codegen reads the spec at build time and produces a Kotlin base class that the Kotlin class must implement. If the two sides disagree about a name or a type, the build fails.
 
-Command surface. The spec file `src/native/specs/NativeP2PCall.ts` is the source of truth. The Host and Client rows exist today; the Call and Media rows are added to the spec with their milestones.
+### Methods
 
-| Group | Commands |
+The assignment lists example methods. Every one of them exists with the same name:
+
+| Assignment | Method in the spec | What Kotlin does |
+|---|---|---|
+| `startLocalServer()` | `startLocalServer()` | Finds the phone's local address, creates a room code, starts the WebSocket server on port 8765. The room is advertised over NSD by itself. |
+| `stopLocalServer()` | `stopLocalServer()` | Sends `leave` to the Client, stops the server, returns to `IDLE` |
+| `connectToHost(ip, port)` | `connectToHost(ip, port, roomId)` | Validates the three values, opens the socket, sends `join`. The room code is the third argument, so a Client cannot join the wrong hosting session. |
+| `startVideoCall()` | `startVideoCall()` | Client: checks permissions, opens camera and microphone, sends `call_request` |
+| `acceptCall()` | `acceptCall()` | Host: checks permissions, opens camera, microphone and peer connection, sends `call_accept` |
+| `rejectCall()` | `rejectCall()` | Host: sends `call_reject` with `DECLINED` |
+| `switchCamera()` | `switchCamera()` | Switches between the front and the rear camera |
+| `toggleMicrophone()` | `toggleMicrophone()` | Mutes or unmutes, sends `media_state` |
+| `toggleCamera()` | `toggleCamera()` | Closes or opens the camera, sends `media_state` |
+| `endCall()` | `endCall()` | Ends the call from any status: sends `call_end` (or `call_reject` while it rings on the Host) and releases everything |
+
+Methods added beyond the list:
+
+| Method | Purpose |
 |---|---|
-| Host | `startLocalServer()`, `stopLocalServer()` |
-| Client | `connectToHost(ip, port, roomId)`, `disconnectFromHost()`. Commands to start and stop discovery are added with milestone M6. |
-| Call | `startVideoCall()`, `acceptCall()`, `rejectCall()`, `endCall()` |
-| Media | `toggleMicrophone()`, `toggleCamera()`, `switchCamera()` |
-| Sync | `getConnectionSnapshot()`. A matching call snapshot method is added with the call in milestone M2. |
+| `disconnectFromHost()` | Client: sends `leave` and closes the link |
+| `startDiscovery()`, `stopDiscovery()` | Client: search for Hosts on the network |
+| `getConnectionSnapshot()`, `getCallSnapshot()`, `getDiscoverySnapshot()` | The current state, for start-up and after a reload |
 
-Events: connection snapshot changed, call snapshot changed, discovered hosts changed.
+### Events
 
-Events are declared in the module spec as typed events (`CodegenTypes.EventEmitter<Payload>`), so the event name and the payload shape are checked by the compiler on both sides. JavaScript receives them through one file, `src/native/eventBridge.ts`.
+| Event | Payload | Sent when |
+|---|---|---|
+| `onConnectionSnapshot` | `revision`, `role`, `status`, `roomId`, `hostAddress`, `port`, `peerConnected`, `errorCode` | The connection state changed |
+| `onCallSnapshot` | `revision`, `status`, `callId`, `endReason`, `microphoneEnabled`, `cameraEnabled`, `frontCamera`, `remoteMicrophoneEnabled`, `remoteCameraEnabled` | The call or media state changed |
+| `onDiscoverySnapshot` | `revision`, `searching`, `hosts` (each with `name`, `roomId`, `address`, `port`), `errorCode` | The list of Hosts or the search state changed |
 
-## 7. Signaling
+There are three events, not one per happening ("incoming call", "call ended", "peer muted"). An incoming call is the call snapshot with status `INCOMING`. This keeps one rule for everything: the screen draws the latest snapshot.
 
-WebRTC sends media directly, but before two devices can connect, each must learn two things about the other: a session description (SDP offer and answer) and network addresses (ICE candidates). WebRTC does not define how these travel. The channel that carries them is called signaling. Here it is a WebSocket connection from the Client to a server inside the Host app. Only small text messages pass through it. Audio and video never do.
+The events are declared in the spec as typed events (`CodegenTypes.EventEmitter<Payload>`), so the event name and the payload shape are checked by the compiler on both sides.
 
-### The message envelope
+### Rules of the bridge
 
-```json
-{ "v": 1, "type": "offer", "callId": "c-7f3a", "payload": { "sdp": "..." } }
-```
+- **It holds no state and makes no decisions.** `P2PCallModule` posts each command to the call thread, settles the promise, and converts Kotlin snapshots to JavaScript objects (`bridge/*SnapshotMapper.kt`).
+- **One emitter.** `P2PCallModule` is the only place that emits events. It adds one listener per state store when it is created and removes them in `invalidate()`, which React Native calls before it creates the module again. Without this, every reload would add a listener and every event would arrive twice.
+- **One receiver.** On the JavaScript side `src/native/eventBridge.ts` is the only file that subscribes to native events, and `src/native/p2pCall.service.ts` is the only file that calls native methods.
+- **Loose data stops at one door.** Codegen supports a limited set of types, so the spec uses plain strings and numbers ("wire" types). A mapper per snapshot (`src/native/*.mapper.ts`) converts them to strict TypeScript types and rejects an unknown value.
 
-| Field | Purpose |
+### Video
+
+A video frame is megabytes of pixels, thirty times a second. It cannot be sent to JavaScript. Frames are drawn natively onto a surface by `RtcVideoLayout`, which wraps WebRTC's `SurfaceViewRenderer`. JavaScript only places the view and sets four props:
+
+| Prop | Values | Purpose |
+|---|---|---|
+| `streamType` | `local`, `remote` | Which video the view shows |
+| `mirror` | boolean | Mirrors the picture. Used for the front camera preview. |
+| `objectFit` | `cover`, `contain` | How the picture fills the view |
+| `overlay` | boolean | Puts the surface above another video surface. Used for the small own picture. |
+
+`VideoRouter` joins tracks and views. A view can appear before its track exists and a track before its view. The router remembers both and connects them when both are present, so the order does not matter.
+
+## 9. Threading: the call thread
+
+All connection, call and discovery state is read and changed on **one dedicated thread**, the call thread (`core/common/CallThread.kt`).
+
+- Callbacks arrive on many threads: WebRTC's signaling thread, the WebSocket library's threads, Android's main thread, binder threads. Each callback does one thing only: it posts a task to the call thread. No callback touches state.
+- Commands from JavaScript are posted to the same thread.
+- Because every event is handled on one thread, two events cannot interleave. There are no locks in the core, so there are no data races and no deadlocks.
+- Timers are coroutine jobs that run on the call thread (`CallThread.postDelayed`). Each job is stored and cancelled when its status is left, so a timer cannot fire into a call that has already ended.
+- A task that throws is caught and logged by the call thread. One failed task does not stop the thread.
+- State classes check the thread (`CallThread.checkOnThread`), so a call from a wrong thread fails at once and cannot corrupt state silently.
+
+## 10. The JavaScript side
+
+JavaScript is organised by feature, with one-way imports: `app` may import `features`, `native` and `shared`; `features` may import `native` and `shared`; `native` may import `shared`; `shared` imports nothing above it.
+
+| Folder | Content |
 |---|---|
-| `v` | Protocol version. The Host refuses a join from a different version with a clear reason. |
-| `type` | The kind of message. |
-| `callId` | Present on every call message. A message for a different call is dropped. |
-| `payload` | Data specific to the type. |
+| `src/app` | Root component, providers, navigation, and `bootstrap`, which connects native events to the stores once and returns one cleanup function |
+| `src/features/connection` | Home, Host and Join screens, the connect form, the Host list, the connection and discovery stores |
+| `src/features/call` | The call screen (incoming, outgoing, in call), the call controls, the call store |
+| `src/features/permissions` | Camera and microphone permission: status query, request, the way to Settings |
+| `src/native` | Codegen specs, the native service, the event bridge, mappers, `RTCVideoView`, `useNativeCommand` |
+| `src/shared` | Theme tokens, UI primitives, constants and texts, error types, the store factory, the logger |
 
-The format is JSON text so that messages are readable in the log. One codec builds and parses every message.
+Inside a feature, the roles are fixed: a **screen** only arranges components, one **screen hook** gives it state and actions, **components** only draw props, a **store** mirrors one native snapshot, and **selectors** derive values from it. State that comes from Kotlin lives in Zustand stores. Promise state (commands and the permission status) is handled by TanStack Query. The rules are in [Conventions](CONVENTIONS.md), the reasons in [Decisions](DECISIONS.md).
 
-### Message catalogue
+## 11. Related documents
 
-Session messages:
-
-| Type | Direction | Payload | Meaning |
-|---|---|---|---|
-| `join` | Client to Host | `roomId`, `peerId`, `deviceName` | Ask to enter the room. |
-| `join_ack` | Host to Client | `hostName`, `resumed` | Accepted. `resumed` is true when the Client rejoins after a drop. |
-| `join_reject` | Host to Client | `reason` | `ROOM_NOT_FOUND`, `ROOM_FULL` or `VERSION_MISMATCH`. |
-| `leave` | both | `reason` | Leaving on purpose. The other side must not try to reconnect. |
-
-Call messages (all carry `callId`):
-
-| Type | Direction | Payload | Meaning |
-|---|---|---|---|
-| `call_request` | Client to Host | none | The Client is calling. |
-| `call_accept` | Host to Client | none | The Host accepted. |
-| `call_reject` | Host to Client | `reason` | `DECLINED` or `BUSY`. |
-| `offer` | Client to Host | `sdp` | SDP offer. Also used for an ICE restart. |
-| `answer` | Host to Client | `sdp` | SDP answer. |
-| `ice_candidate` | both | `candidate`, `sdpMid`, `sdpMLineIndex` | One network address to try. |
-| `media_state` | both | `micEnabled`, `cameraEnabled` | Lets the other side show "camera off" in place of a black picture. |
-| `call_end` | both | `reason` | Hang-up, cancel or failure. |
-
-Keep-alive uses WebSocket ping and pong frames, not an app message. A TCP connection does not notice a Wi-Fi drop by itself, so a ping with a deadline detects a dead link in about ten seconds.
-
-### Rooms and identity
-
-- **Room ID.** Six characters, created by the Host when the server starts, from an alphabet without look-alike characters. It identifies this hosting session. A Client that reaches an old address or another app on the same port is refused.
-- **Not a password.** Signaling is unencrypted on the local network. The consent step is the Host pressing Accept.
-- **Discovery.** The Host advertises the room ID over Android NSD, so the Client can join with one tap. In manual mode the user types the IP address, port and room ID.
-- **Room size.** Two: the Host and one Client. A second Client receives `ROOM_FULL`.
-- **`peerId`.** A random ID the Client creates once per session. The Host uses it to recognise the same device returning after a network drop.
-
-## 8. Call setup
-
-```mermaid
-sequenceDiagram
-    participant C as Client
-    participant H as Host
-    Note over H: Server started, room K7M2QX
-    C->>H: WebSocket connect
-    C->>H: join with roomId and peerId
-    Note over H: Checks version, room and capacity
-    H-->>C: join_ack
-    C->>H: call_request with callId
-    Note over C: Shows Calling
-    Note over H: Shows incoming call screen
-    H-->>C: call_accept
-    C->>H: offer with SDP
-    H-->>C: answer with SDP
-    C->>H: ice_candidate
-    H->>C: ice_candidate
-    Note over C,H: Audio and video flow directly between the phones, not through the socket
-    C->>H: call_end with reason
-    Note over C,H: Either side can send call_end
-```
-
-- **The Client creates the offer, after `call_accept`.** Media resources are created only after the Host has agreed, and one fixed side always makes offers. With a fixed offerer, two offers can never collide (glare). The same rule covers ICE restarts.
-- **Trickle ICE.** Candidates are sent one by one as they are found, so the call connects sooner.
-- **Candidates before the description.** ICE candidates that arrive before the remote description is applied are queued and added right after it.
-
-## 9. State machines
-
-State lives in two state machines, because the signaling link and the call fail independently. A transition that is not listed is illegal. It is refused and logged.
-
-### Connection state machine
-
-| State | Host meaning | Client meaning |
-|---|---|---|
-| `IDLE` | Server off | Not connected |
-| `STARTING` | Server starting | not used |
-| `LISTENING` | Server up, nobody joined | not used |
-| `CONNECTING` | not used | Opening the socket and joining |
-| `CONNECTED` | A Client is in the room | Joined the room |
-| `RECONNECTING` | Client dropped, waiting for it to return | Link lost, retrying |
-| `FAILED` | Could not start (port busy, no network) | Gave up, with a reason |
-
-```mermaid
-stateDiagram-v2
-    [*] --> IDLE
-    IDLE --> STARTING: Host starts server
-    STARTING --> LISTENING: server is up
-    STARTING --> FAILED: port busy or no network
-    LISTENING --> CONNECTED: Client joined
-    CONNECTED --> LISTENING: Client left
-    IDLE --> CONNECTING: Client connects
-    CONNECTING --> CONNECTED: join_ack
-    CONNECTING --> FAILED: refused or retries used up
-    CONNECTED --> RECONNECTING: link lost
-    RECONNECTING --> CONNECTED: link restored
-    RECONNECTING --> LISTENING: Host stops waiting
-    RECONNECTING --> FAILED: Client gives up
-    FAILED --> IDLE: user stops or disconnects
-```
-
-From any state, stopping the server or disconnecting returns to `IDLE`.
-
-### Call state machine
-
-| From | Event | To |
-|---|---|---|
-| `IDLE` or `ENDED` | Client: `startVideoCall()` while connected | `OUTGOING` |
-| `IDLE` or `ENDED` | Host: `call_request` arrives | `INCOMING` |
-| `OUTGOING` | `call_accept` arrives | `CONNECTING` |
-| `OUTGOING` | `call_reject` arrives | `ENDED` (declined or busy) |
-| `OUTGOING` | 30 seconds with no answer | `ENDED` (no answer) |
-| `OUTGOING` | `endCall()` | `ENDED` (cancelled) |
-| `INCOMING` | `acceptCall()` | `CONNECTING` |
-| `INCOMING` | `rejectCall()` | `ENDED` (declined) |
-| `INCOMING` | `call_end` arrives (caller cancelled) | `ENDED` (cancelled) |
-| `CONNECTING` | ICE connected | `ACTIVE` |
-| `CONNECTING` | 15 seconds without ICE | `ENDED` (cannot reach peer) |
-| `ACTIVE` | Media path lost | `RECONNECTING` |
-| `RECONNECTING` | Media path restored | `ACTIVE` |
-| `RECONNECTING` | 30 seconds without recovery | `ENDED` (network lost) |
-| any in-call state | `endCall()` | `ENDED` (local hang-up) |
-| any in-call state | `call_end` arrives | `ENDED` (remote hang-up) |
-
-```mermaid
-stateDiagram-v2
-    [*] --> IDLE
-    IDLE --> OUTGOING: Client starts call
-    IDLE --> INCOMING: Host receives call_request
-    OUTGOING --> CONNECTING: call_accept
-    OUTGOING --> ENDED: reject, no answer or cancel
-    INCOMING --> CONNECTING: acceptCall
-    INCOMING --> ENDED: rejectCall or caller cancels
-    CONNECTING --> ACTIVE: ICE connected
-    CONNECTING --> ENDED: ICE timeout or hang-up
-    ACTIVE --> RECONNECTING: media path lost
-    RECONNECTING --> ACTIVE: media path restored
-    RECONNECTING --> ENDED: window expired or hang-up
-    ACTIVE --> ENDED: hang-up
-    ENDED --> OUTGOING: Client starts call
-    ENDED --> INCOMING: Host receives call_request
-```
-
-`ENDED` keeps the reason so the UI can show it. Every path into `ENDED` runs the same cleanup function.
-
-In Kotlin the state is a `sealed interface` of immutable `data class`es, and the table above is one pure function: current state and event in, next state out, or `null` when the event is not allowed.
-
-## 10. Reconnection
-
-Two different things can break, and they are repaired differently.
-
-**Layer 1: the signaling socket.**
-
-- Detected by a socket error or a missing pong reply.
-- The Client reconnects with exponential backoff. When Android reports that the network is back, the Client retries at once.
-- On success the Client sends `join` again with the same `peerId`. The Host answers `join_ack` with `resumed: true`.
-- The Host does not reconnect to anyone. It keeps the room open and waits.
-
-**Layer 2: the media path (ICE).**
-
-- Detected by WebRTC reporting the ICE connection as disconnected or failed.
-- A short loss often heals by itself, so the app first waits and shows "Reconnecting".
-- If it does not heal, or the network changed, the Client performs an ICE restart: a new offer that makes both sides find fresh addresses. The peer connection, camera and tracks stay alive.
-
-**The deadline.** A call needs both layers. If either is still broken after the reconnect window, the call ends with the reason "network lost".
-
-**What is retried.**
-
-| Failure | Retry | Reason |
-|---|---|---|
-| Timeout, connection refused, socket dropped | Yes | The network may come back. |
-| `ROOM_NOT_FOUND`, `ROOM_FULL`, `VERSION_MISMATCH` | No | Trying again gives the same answer. |
-| `leave` received | No | It was deliberate. |
-| The user pressed Disconnect | No | It was deliberate. |
-
-### Timeouts
-
-| Setting | Value | Reason |
-|---|---|---|
-| Socket connect timeout | 5 s | A local network answers in milliseconds. |
-| Join reply timeout | 5 s | Same. |
-| Ring timeout | 30 s | Long enough to notice and pick up. |
-| ICE connect timeout | 15 s | On a LAN it takes about a second. Fifteen means the devices cannot reach each other. |
-| Reconnect window | 30 s | Covers a Wi-Fi toggle or a router hiccup. |
-| Backoff | 1, 2, 4, 8, 8 s | Fast first retry, gentle later. |
-| Keep-alive ping | 5 s | A dead link is noticed in about 10 s. |
-
-All of them are constants in one Kotlin `Config` object.
-
-## 11. ICE without STUN or TURN
-
-ICE can find three kinds of address: **host** (the device's own address on the local network), **server reflexive** (the public address learned from a STUN server) and **relay** (an address on a TURN server).
-
-We give WebRTC an empty server list, so only host candidates exist. Each phone offers its own LAN address and the other phone connects straight to it.
-
-- **Works when** both phones are on the same Wi-Fi network or hotspot and the network lets devices talk to each other.
-- **Does not work when** the router isolates clients from each other, the phones are on different subnets with no route between them, a VPN on either phone sends traffic away from the local network, or either phone is on mobile data.
-
-None of these can be solved without a relay server. They are listed in [Limitations](LIMITATIONS.md).
-
-## 12. Security note
-
-- Media is always encrypted. WebRTC does this by default with DTLS-SRTP.
-- Signaling is plain `ws://` with no authentication. Anyone on the same network could read or alter the messages, and in theory place themselves between the two phones.
-- For a local-network demonstration this is accepted and documented. A production app would use an encrypted socket (`wss://`) and a pairing code checked on both screens.
+| Document | Content |
+|---|---|
+| [Signaling](SIGNALING.md) | The message format, every message, the signaling flow diagram, ICE without STUN or TURN |
+| [Connection handling](CONNECTION.md) | The two state machines, failures, reconnection, timeouts, network binding, error codes |
+| [Lifecycle](LIFECYCLE.md) | Background and foreground, permissions, audio interruptions, camera trouble, release of resources |
+| [Limitations](LIMITATIONS.md) | What the app does not do, and open points |
+| [Testing](TESTING.md) | What was tested, with which result, and what was not |
+| [Conventions](CONVENTIONS.md) | The rules the code follows |
+| [Decisions](DECISIONS.md) | Each decision with the alternatives and the reason |
