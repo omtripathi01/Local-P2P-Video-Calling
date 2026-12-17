@@ -16,6 +16,9 @@ export const ERROR_MESSAGES = {
   E_ROOM_NOT_FOUND: 'That room does not exist. Check the room code.',
   E_ROOM_FULL: 'This room already has a guest. Ask the host to start a new room.',
   E_VERSION_MISMATCH: 'The two phones run different app versions. Update both and try again.',
+  E_CONNECTION_LOST:
+    'The connection to the other phone was lost. Check the Wi-Fi and connect again.',
+  E_HOST_CLOSED: 'The host closed the room. Ask the host to start a new one.',
   E_PERMISSION_DENIED: 'Camera and microphone access is needed for calls. Allow it in Settings.',
   E_NO_NETWORK: 'No Wi-Fi connection. Connect to Wi-Fi or a hotspot and try again.',
   E_MEDIA_FAILED: 'Could not start the camera or microphone. Close other apps using them.',
