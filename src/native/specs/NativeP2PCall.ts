@@ -84,6 +84,13 @@ export interface Spec extends TurboModule {
   /** Either side: ends the call, or cancels it while it rings. */
   endCall(): Promise<void>;
 
+  /** Mutes or unmutes this phone. The result arrives as `microphoneEnabled` in the next snapshot. */
+  toggleMicrophone(): Promise<void>;
+  /** Closes or opens this phone's camera. The result arrives as `cameraEnabled`. */
+  toggleCamera(): Promise<void>;
+  /** Changes between front and back camera. The result arrives as `frontCamera`. */
+  switchCamera(): Promise<void>;
+
   /** Emitted after every change of the connection state. */
   readonly onConnectionSnapshot: CodegenTypes.EventEmitter<ConnectionSnapshotWire>;
   /** Emitted after every change of the call state. */

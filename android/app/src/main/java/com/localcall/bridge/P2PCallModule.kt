@@ -79,6 +79,12 @@ class P2PCallModule(
 
     override fun endCall(promise: Promise) = runCommand(promise) { call.endCall() }
 
+    override fun toggleMicrophone(promise: Promise) = runCommand(promise) { call.toggleMicrophone() }
+
+    override fun toggleCamera(promise: Promise) = runCommand(promise) { call.toggleCamera() }
+
+    override fun switchCamera(promise: Promise) = runCommand(promise) { call.switchCamera() }
+
     /**
      * Runs one command on the call thread and settles the promise.
      *
