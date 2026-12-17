@@ -10,7 +10,11 @@ export interface RoomInfoCardProps {
   readonly port: number | null;
 }
 
-/** The three values the other phone needs to join: room code, address and port. */
+/**
+ * The three values the other phone needs to join. The room code comes first and
+ * large, because it is the one value that is always read out or typed. Address and
+ * port are only needed when the other phone does not find this room by itself.
+ */
 export function RoomInfoCard({ roomId, address, port }: RoomInfoCardProps): ReactElement {
   const fallback = STRINGS.common.notAvailable;
 

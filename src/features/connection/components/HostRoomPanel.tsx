@@ -31,7 +31,12 @@ export function HostRoomPanel({
           <Text color="textSecondary">{STRINGS.hostLobby.waitingForCallHint}</Text>
         </Stack>
       ) : (
-        <Text color="textSecondary">{STRINGS.hostLobby.waitingHint}</Text>
+        <Stack gap="sm">
+          <Text color="textSecondary">{STRINGS.hostLobby.waitingHint}</Text>
+          <Text variant="caption" color="textSecondary">
+            {STRINGS.common.sameNetworkHint}
+          </Text>
+        </Stack>
       )}
       <Button
         label={STRINGS.hostLobby.stop}
