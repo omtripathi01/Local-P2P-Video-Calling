@@ -107,6 +107,13 @@ android {
     }
 }
 
+kotlin {
+    compilerOptions {
+        // Our Kotlin code must compile without warnings.
+        allWarningsAsErrors = true
+    }
+}
+
 dependencies {
     // The version of react-native is set by the React Native Gradle Plugin
     implementation("com.facebook.react:react-android")
