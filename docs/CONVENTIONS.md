@@ -22,10 +22,12 @@ Contents:
 | A2 | Dependencies point downward only. The core has zero React Native imports. | The core can be tested and reused without React Native. |
 | A3 | The bridge has no logic: check arguments, forward, convert types. | A decision in the bridge is hidden from the core and cannot be tested there. |
 | A4 | Commands go down, snapshots come up. No optimistic UI for call state. | The screen can never show a state that is not true. |
-| A5 | Subsystems never call each other. `ConnectionManager` coordinates the signaling link, `CallManager` coordinates the call, and `CallManager` reaches the link only through the `PeerChannel` interface. | The whole call flow reads in one file. A change to one subsystem cannot break another. |
+| A5 | Subsystems never call each other. `ConnectionManager` coordinates the signaling link, `CallManager` coordinates the call, `ChatManager` owns the conversation, and the last two reach the link only through the `PeerChannel` interface. | The whole call flow reads in one file. A change to one subsystem cannot break another. |
 | A6 | One state, one owner. | Two writers of the same fact will disagree one day. |
 | A7 | Every boundary crossing is logged with a tag. | A bug can be located from the log alone. |
 | A8 | Core objects live at application scope, never inside a React Native module or a view. | React Native can recreate modules and views. The call must outlive them. |
+| A9 | Android components (the service, notifications, the ringtone, the lock screen) follow the state of the core as listeners. The core never calls them. | The core stays free of Android screens and services, and the rules for what Android shows are in one place. |
+| A10 | State is a snapshot. Only something that is true for a moment and then gone (an emoji reaction) may be an event. | An event that is missed is lost. That is acceptable for a reaction and not for state. |
 
 The four layers, from top to bottom: UI (screens and components), App (stores, hooks, services), Bridge (TypeScript spec and Kotlin module), Core (Kotlin). A layer may know only the layer directly below it.
 
@@ -34,7 +36,7 @@ The four layers, from top to bottom: UI (screens and components), App (stores, h
 | ID | Rule | Reason |
 |---|---|---|
 | S1 | One envelope for every message. One codec file builds and parses them. | Validation and logging happen in one place. |
-| S2 | Every call message carries `callId`. A message for a different call is dropped. | A late message from an earlier call cannot corrupt the current one. |
+| S2 | Every call message carries `callId`. A message for a different call is dropped. A message that belongs to the room and not to a call (chat) carries none. | A late message from an earlier call cannot corrupt the current one. |
 | S3 | Only the Client creates offers, including ICE restarts. | A fixed offerer makes offer collisions (glare) impossible. |
 | S4 | State changes only through the state machine. No code sets a state directly. | The app is always in exactly one known state. |
 | S5 | An illegal transition is refused and logged. It never throws and never passes silently. | A logic bug shows the moment it happens and cannot crash the call. |
@@ -43,6 +45,8 @@ The four layers, from top to bottom: UI (screens and components), App (stores, h
 | S8 | Retry only what can succeed on retry. | Retrying a refusal gives the same refusal. |
 | S9 | All timeouts and limits live in one `Config` object. | Tuning behaviour means editing one file. |
 | S10 | Unknown or broken messages are logged and ignored. They never crash the app. | One bad message must not end a working connection. |
+| S11 | The codec refuses every value outside the limits the app itself keeps when it sends: length of a text, length of an ID, the set of allowed emojis. | What reaches the screen from the network is bounded. |
+| S12 | A message that must not be lost is confirmed by the receiver, sent again after a drop, and recognised by its ID when it arrives twice. | Delivery at least once, shown exactly once. |
 
 ## 3. Folder structure
 
@@ -178,7 +182,7 @@ Smaller habits: `null` means "known to be empty" and `?` means "may be left out"
 | CR3 | Presentational components take props in and send events out. Nothing else. | They depend only on props, so they are reusable and easy to test. |
 | CR4 | Effects live in hooks, return a cleanup when they subscribe, and are never used for derived values. | Effects in components hide logic. Missing cleanup leaks listeners. |
 | CR5 | A value with meaning is a named constant, defined once. | A bare number tells the reader nothing and has to be changed in many places. |
-| CR6 | All user-facing text comes from `strings.ts` or `errorMessages.ts`. | A wording change or a translation touches one file. |
+| CR6 | All user-facing text comes from `shared/constants/strings/` or `errorMessages.ts`. The strings have one file per area of the app (`home.ts`, `call.ts`, `chat.ts`, …), and `strings/index.ts` joins them into one `STRINGS` object. | A wording change or a translation touches one folder, and two people who work on different screens do not edit the same file. |
 | CR7 | All logging goes through `createLogger`. No `console` calls. | One exit point for logs can be redirected later in one place. |
 | CR8 | Stores are made with `createSnapshotStore`. Commands run through `useNativeCommand`. Queries are defined with `queryOptions`. | A shared mechanism exists once. |
 | CR9 | Every failure becomes an `AppError` through `toAppError`. Users see text mapped from the code. | The app handles one error shape, and users never see raw messages. |
@@ -297,16 +301,17 @@ Class names end with a word that says what kind of thing the class is:
 |---|---|---|
 | `Manager` | A coordinator. One per area. | `ConnectionManager`, `CallManager`, `DiscoveryManager` |
 | `Session`, `Link` | One connection with its own life | `HostSession`, `ClientSession`, `ClientLink`, `WebRtcMediaSession`, `PeerLink` |
-| `Controller` | Owns and operates one resource | `CallServiceController` |
+| `Controller` | Owns and operates one resource | `SessionServiceController` |
 | `Router` | Decides where something goes | `AudioRouter`, `VideoRouter` |
 | `Monitor` | Watches the system and reports changes | `AppVisibilityMonitor` |
+| `Notifier`, `Alert` | Tells the user about something outside the app's own screen | `MessageNotifier`, `IncomingCallAlert` |
 | `Policy`, `Transitions` | A pure decision, no side effects | `RoomIdPolicy`, `CallTransitions` |
 | `Codec`, `Parser` | Converts between two formats | `SignalingCodec`, `HostTargetParser` |
-| `Snapshot`, `Message` | Data only | `CallSnapshot`, `SignalingMessage` |
+| `Snapshot`, `Message`, `View` | Data only | `CallSnapshot`, `ChatSnapshot`, `SignalingMessage`, `SessionView` |
 | `Store` | Holds one state and tells listeners | `SnapshotStore`, `CallStateStore` |
 | `Mapper` | Converts between layers | `CallSnapshotMapper` |
 
-Log tags: `LocalCall/App`, `LocalCall/Bridge`, `LocalCall/Call`, `LocalCall/Connection`, `LocalCall/Signaling`, `LocalCall/Discovery`, `LocalCall/WebRTC`, `LocalCall/Audio`, `LocalCall/Service` on the Kotlin side, and `LocalCall/JS/<Area>` on the JavaScript side. Both appear in one timeline in `adb logcat`.
+Log tags: `LocalCall/App`, `LocalCall/Bridge`, `LocalCall/Call`, `LocalCall/Chat`, `LocalCall/Connection`, `LocalCall/Signaling`, `LocalCall/Discovery`, `LocalCall/WebRTC`, `LocalCall/Audio`, `LocalCall/Service` on the Kotlin side, and `LocalCall/JS/<Area>` on the JavaScript side. Both appear in one timeline in `adb logcat`.
 
 ## 8. UI
 
@@ -323,9 +328,17 @@ Log tags: `LocalCall/App`, `LocalCall/Bridge`, `LocalCall/Call`, `LocalCall/Conn
 | UI9 | Colour is never the only signal. | Not everyone can tell colours apart. |
 | UI10 | Touch targets are at least 48. Icon-only buttons need an accessibility label. | Small targets are hard to hit, and an unlabelled icon is invisible to a screen reader. |
 | UI11 | Styles use `StyleSheet.create`. No inline styles, no colour literals. | Styles stay in one place per component and use tokens. |
-| UI12 | The icon library is imported only inside `Icon`. | The library can be replaced by editing one file. |
+| UI12 | The icon library is imported only inside `Icon` (`shared/ui/Icon.tsx`). Every other file names an icon: `<Icon name="mic" />`. | The library can be replaced by editing one file, and a name that does not exist does not compile. |
+| UI13 | Every duration, distance, scale, easing and spring comes from the `motion` tokens (`shared/theme/motion.ts`). No animation writes its own number. | The whole app moves with one rhythm, and a change is made in one place. |
+| UI14 | Animations use React Native's `Animated` with `useNativeDriver: true`, and change only `transform` and `opacity`. | These two need no new layout and no JavaScript thread, so movement stays smooth while JavaScript is busy. |
+| UI15 | Animation logic lives in hooks (`shared/motion`, or a feature hook built on them). A component only applies the animated style. | The same movement is written once, and a component stays a description of what is shown. |
+| UI16 | A looping animation stops when the phone asks for reduced motion (`useReducedMotion`; `useLoop` does this by itself). An animation that only decorates must never be needed to understand or use a screen. | Movement makes some people ill, and the system setting is their way to say so. |
+| UI17 | Never animate a view that contains the native video surface (`RTCVideoView`). Animate the views drawn on top of it. | A transform or an opacity change does not act on a native surface as it does on a normal view. |
+| UI18 | An animation that starts in an effect is stopped in the cleanup of that effect. | An animation that runs on after its view is gone wastes work and can update a value nobody reads. |
 
-Token scales: spacing 4, 8, 12, 16, 24, 32, 48. Radius 8, 12, 20 and pill. Typography variants `title`, `heading`, `body`, `label`, `caption`. The app has one dark theme.
+Token scales: spacing 4, 8, 12, 16, 24, 32, 48. Radius 4, 8, 12, 20, 28, and `pill` or `full` for round ends and circles. Typography variants `title`, `heading`, `body`, `label`, `caption`. Sizes for icons, controls (48, 56, 72) and avatars. Elevation `none`, `raised`, `floating`, `overlay`. Tones (`neutral`, `primary`, `success`, `warning`, `danger`), each a foreground colour with a tinted background. Motion durations `instant` 90, `fast` 160, `base` 240, `slow` 400 milliseconds. The app has one dark theme.
+
+The design system has three steps, each built on the one before: tokens (`shared/theme`), motion hooks (`shared/motion`), components (`shared/ui`). A feature component uses them and adds no colour, size or duration of its own. See [Architecture](ARCHITECTURE.md#the-design-system).
 
 ## 9. How the rules are enforced
 
@@ -335,6 +348,7 @@ A rule that depends on people remembering it will be broken. So every rule that 
 |---|---|
 | TypeScript (`npm run typecheck`) | Everything in section 5, with `strict` and the extra flags. |
 | ESLint (`npm run lint`) | Alias-only imports, the import direction between layers, feature internals, size limits, `no-console`, hook rules, no `any`, no `!`, no `as` outside `*.mapper.ts` and `*.parser.ts`, `interface` for object types, `import type`, explicit return types on exports, exhaustive `switch`, unhandled promises, no `enum`, no default exports, no inline styles, no colour literals, no text literals in JSX. |
+| Review | The motion rules UI13 to UI18 and the single import of the icon library (UI12). No lint rule checks them yet. One search each confirms them: `lucide-react-native` appears in one file under `src/`, and `useNativeDriver: false` appears in none. |
 | Prettier (`npm run format:check`) | Formatting. |
 | `.editorconfig` | Indentation and line endings in every editor. |
 

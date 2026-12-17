@@ -1,6 +1,6 @@
 # Lifecycle management
 
-This document explains what the app does when something outside the call changes: the network, the screen, permissions, other apps that want audio or the camera, and the end of a call. How a link is detected as lost and how it is repaired is in [Connection handling](CONNECTION.md).
+This document explains what the app does when something outside the call changes: the network, the screen, permissions, other apps that want audio or the camera, and the end of a call. It also explains how the app stays reachable while it is not on screen: the session service, its notifications, ringing and the lock screen. How a link is detected as lost and how it is repaired is in [Connection handling](CONNECTION.md).
 
 Which of these behaviours were tested, and how, is in [Testing](TESTING.md).
 
@@ -21,12 +21,22 @@ Contents:
 | Requirement of the assignment | Section | Main classes |
 |---|---|---|
 | Handle network disconnection during calls | 2 | `CallRecovery`, `ClientLink`, `HostSession`, `PeerLink` |
-| Handle call termination from either device | 3 | `CallManager`, `CallForegroundService` |
-| Handle app background and foreground transitions | 4 | `CallForegroundService`, `CallServiceController`, `AppVisibilityMonitor`, `LocalMediaControls` |
+| Handle call termination from either device | 3 | `CallManager`, `SessionForegroundService` |
+| Handle app background and foreground transitions | 4 | `SessionServiceController`, `SessionForegroundService`, `AppVisibilityMonitor`, `LocalMediaControls` |
 | Handle camera and microphone permission denial | 5 | `permissions.service.ts`, `useMediaCommand`, `MediaPermissionChecker` |
 | Handle audio interruptions | 6 | `AudioRouter`, `LocalMediaControls` |
 | Release camera, audio and WebRTC resources properly | 8 | `CallManager.finish`, `WebRtcMediaSession`, `LocalMedia`, `PeerLink`, `AudioRouter` |
 | Prevent duplicate event listeners and resource leaks | 9 | `P2PCallModule`, `eventBridge.ts`, `bootstrap.ts`, `CallTimers` |
+
+Behaviour beyond the assignment, all in section 4:
+
+| Behaviour | Main classes |
+|---|---|
+| A room stays reachable while the app is not on screen | `SessionServiceController`, `SessionForegroundService` |
+| An incoming call is announced in the background, and can be answered or declined from the notification | `SessionNotifications`, `SessionIntents`, `MainActivity` |
+| The phone rings and vibrates for an incoming call | `IncomingCallAlert` |
+| A call is shown over the lock screen | `MainActivity` |
+| A chat message is announced in the background | `MessageNotifier` |
 
 One design choice supports all of them: the call lives in Kotlin objects that are created once per process ([Architecture](ARCHITECTURE.md#5-object-lifetimes-and-dependency-injection)), and all of its state is handled on one thread ([Architecture](ARCHITECTURE.md#9-threading-the-call-thread)). The screen only draws state, so no screen event can break a call.
 
@@ -53,9 +63,12 @@ A clear ending after 30 seconds was chosen over retrying forever. An endless "Re
 | "End call" during a call | Sends `call_end`, ends with `LOCAL_HANGUP` | Receives `call_end`, ends with `REMOTE_HANGUP` |
 | "Cancel" while it rings (caller) | Sends `call_end`, ends with `LOCAL_HANGUP` | Incoming call screen closes, `CANCELLED` |
 | "Decline" (Host) | Sends `call_reject`, ends with `REJECTED` | Ends with `DECLINED` |
-| "End call" in the notification | The same as "End call" on the screen | |
+| "Hang up" in the call notification | The same as "End call" on the screen | |
+| "Decline" in the incoming call notification (Host) | The same as "Decline" on the screen. The app is not opened. | Ends with `DECLINED` |
+| "Leave room" in the room notification | Ends a call if there is one, then closes the connection (`leave`) | The connection ends there too: a Client shows "The host closed the room", a Host goes back to waiting. |
 | Nobody answers for 30 s | The caller sends `call_end`, ends with `NO_ANSWER` | Incoming call screen closes |
 | The app is swiped away during a call | Sends `call_end` and `leave`, then the process ends | Receives both. The call ends with `REMOTE_HANGUP` and the connection ends too. |
+| The app is swiped away while a room is open and no call runs | Sends `leave` (and `call_reject` first, if a call rings), then the process ends | The connection ends at once |
 | A link cannot be recovered | Ends with `CONNECTION_LOST` | The same, by its own timer |
 
 Both phones use the same code for ending: every path calls `CallManager.finish`, which releases everything (section 8). The two phones do not need to agree on anything for cleanup to happen. Each cleans up by itself, also when the `call_end` message never arrives.
@@ -68,30 +81,105 @@ Both phones use the same code for ending: every path calls `CallManager.finish`,
 - **The Android back button on the call screen** is switched off (`useBlockHardwareBack`). A call screen closes only when the call is over, so a running call cannot be hidden by accident.
 - **The other phone vanishes without a message** (battery empty, app killed). Its silence is found by the keep-alive and by WebRTC, and the call ends after the reconnect window with `CONNECTION_LOST`.
 
-**The app is swiped away.** While a call has the camera or microphone open, the foreground service is running, and Android tells it when the user removes the app from the recent apps list (`CallForegroundService.onTaskRemoved`). The service ends the call (`call_end`), closes the connection (`leave`), and the process ends. The other phone learns at once that the call is over.
+**The app is swiped away.** The session service runs for as long as a room is open (section 4), and Android tells it when the user removes the app from the recent apps list (`SessionForegroundService.onTaskRemoved`). The service ends the call if there is one (`call_end`, or `call_reject` for a call that only rings), closes the connection (`leave`), and the process ends. The other phone learns at once that the session is over.
 
-Without a running call there is no service, so a Host that is only waiting, or whose call is only ringing, cannot say goodbye when it is swiped away. The Client then sees a lost link and gives up after 30 seconds. See [Limitations](LIMITATIONS.md).
+This also covers a Host that is only waiting. Before the session service existed, the service ran only during a call, so a waiting Host that was swiped away could not say goodbye, and the Client gave up after 30 seconds. Without this rule the opposite problem would appear now: Android does not end a process that runs a foreground service, so a room would stay open, and a call would keep sending picture and sound, with no screen to end it from.
 
-**Process death.** If Android kills the process or the app crashes, the call is gone. The service is declared `START_NOT_STICKY`: Android does not start it again, because a "Call in progress" notification without a call would be a lie. The other phone ends its call through the reconnect window.
+**Process death.** If Android kills the process or the app crashes, the room and the call are gone. The service is declared `START_NOT_STICKY`: Android does not start it again, because a notification for a room or a call that no longer exists would be a lie. The other phone ends its call through the reconnect window.
 
 ## 4. Background and foreground
 
 **The call does not depend on the screen.** Call state and call logic are in Kotlin objects with the lifetime of the process. React Native may pause JavaScript in the background or create the bridge module again. Neither ends a call.
 
-**Foreground service.** Android stops the work of an app soon after it leaves the screen, and it closes camera and microphone for apps in the background. A foreground service tells Android, and the user, that the app is doing something the user asked for.
+### The session service
 
-| Property | Value |
-|---|---|
-| Class | `service/CallForegroundService.kt`, started and stopped by `CallServiceController` |
-| Runs while the call status is | `OUTGOING`, `CONNECTING`, `ACTIVE`, `RECONNECTING`: the statuses with camera or microphone open |
-| Service types | `camera` and `microphone` |
-| Notification | "Call in progress", silent, cannot be dismissed. A tap opens the app. One action: "End call". |
-| Stops | When the call ends. The stop request goes through the service itself. |
+Android stops the work of an app soon after it leaves the screen, and it closes camera and microphone for apps in the background. A foreground service tells Android, and the user, that the app is doing something the user asked for. It always shows a notification.
 
-- The service holds no call logic. `CallServiceController` only listens to the call state and starts or stops the service. `CallManager` does not know that a service exists.
-- The service starts only after a button press ("Start video call" or "Accept"), when the app is on screen and the permissions are granted. Android requires both for a service of these types.
-- If Android refuses to start the service, the failure is logged and the call goes on for as long as the app stays on screen.
-- On Android 13 and later the notification is visible only if the user allowed notifications. The app asks for this in the same run of dialogs as camera and microphone. The answer does not matter for the call: the service and the call work without a visible notification.
+LocalCall has **one** foreground service for the whole session, `service/SessionForegroundService.kt`. It runs from the moment a room is opened or joined until the room is gone. What it shows and which kind of work it declares depends on a mode. `SessionServiceController` works the mode out from the connection state and the call state every time one of them changes (`SessionMode.of`). A call always wins over the room.
+
+| Mode | When | Foreground service types | Notification |
+|---|---|---|---|
+| `NONE` | No room and no call | The service is stopped | None |
+| `ROOM` | Connection `LISTENING`, `CONNECTING`, `CONNECTED` or `RECONNECTING`, and no call | `connectedDevice` | Quiet. Title by status: "Room ABC123 is open", "Joining room ABC123", "Connected to room ABC123", "Reconnecting to room ABC123". One action: "Leave room". |
+| `INCOMING` | Call status `INCOMING` | `connectedDevice` | Android's call style with "Decline" and "Answer". See "An incoming call" below. |
+| `IN_CALL` | Call status `OUTGOING`, `CONNECTING`, `ACTIVE` or `RECONNECTING` | `connectedDevice`, `camera` and `microphone` | Android's call style with the status text, the call time once the call is active, and "Hang up" |
+
+**Why the types change.** From Android 14 a foreground service must declare the kind of work it does, and Android checks that the declaration is true.
+
+- A room that waits has no camera and no microphone open. Its work is a connection to another device, so the type is `connectedDevice`. For this type Android asks for one permission from a fixed list. `CHANGE_WIFI_MULTICAST_STATE` is the one that fits a session on the local Wi-Fi network, and it is granted at install.
+- A call has the camera and the microphone open, so the types `camera` and `microphone` are added for the time of the call. Android closes both for a background app that does not hold these types.
+- The types exist from Android 10 (`connectedDevice`) and Android 11 (`camera`, `microphone`). On older versions the service declares none (`SessionForegroundService.typesFor`).
+
+**One service, not two.** A second service only for calls would have to start while the first one runs, and the hand-over between two notifications is where a foreground service usually breaks. One service that changes its notification and its types has no hand-over.
+
+**How the parts work together.**
+
+- The service holds no logic. `SessionServiceController` listens to the connection state, the call state and the visibility of the app. It builds a `SessionView` (mode, room code, statuses, call ID, start of the call) on the call thread and sends it to the service inside the start request. The service shows what it was sent and never reads the state of the core itself. `ConnectionManager` and `CallManager` do not know that a service exists.
+- Two equal views look the same on screen, so the controller sends a new one only when something visible changed.
+- The service is stopped by a request to itself (`ACTION_STOP`), never from outside. A stop from outside can arrive before the service showed its notification, and Android ends the whole app for that.
+- If Android refuses to start the service, the failure is logged, and the next change of state tries again. A call goes on for as long as the app stays on screen.
+- The call time in the notification is counted by Android itself (a chronometer that starts at the moment the call became `ACTIVE`). A call that reconnects keeps its time.
+- On Android 13 and later a notification is visible only if the user allowed notifications. The app asks for this before a room is opened and before a Client connects, because a room is what makes notifications useful. The room opens whatever the answer is, and only after the dialog, so its first notification is shown at once. (The first version asked together with camera and microphone at the first call, which left a Host that had never been in a call without any notification.) The answer does not matter for the service: the room, the ringing and the call work without a visible notification. What is lost is described in [Limitations](LIMITATIONS.md#24-the-call-notification-depends-on-settings-of-the-phone).
+
+### Camera and microphone belong to the app on screen
+
+Android gives camera and microphone to a foreground service only if the service gets these types **while the app is on screen**. A service that asks for them from the background is refused. The code handles this in three ways:
+
+1. **Every way into a call passes through the screen.** "Start video call" and "Accept" are buttons in the app. "Answer" in the notification opens the app first and answers the call when the activity is on screen (see below). So the service asks for the call types at a moment when the app is visible.
+2. **A refusal does not stop the service.** If Android refuses the types all the same, `SessionForegroundService.enterForeground` starts again with the `connectedDevice` type only, writes a warning to the log, and the room stays alive.
+3. **The service asks again.** When the app comes back on screen during a call, the controller sends the view once more (`refresh(appReturned = true)`), and the service gets the camera and microphone types then.
+
+### An incoming call while the app is not on screen
+
+The Host may have left the app while it waits. When the Client calls, three things happen at once.
+
+**1. The phone rings.** `IncomingCallAlert` (`core/audio`) is started by the controller when the call status becomes `INCOMING` and stopped when it changes, for any reason: answered, declined, cancelled by the caller, timed out. It rings in the app and in the background alike. It follows the phone's own ringer setting, as a phone call does:
+
+| Ringer mode of the phone | Sound | Vibration |
+|---|---|---|
+| Normal | The user's default ringtone, repeating | Yes |
+| Vibrate | None | Yes: 0.8 s on, 1.2 s off, repeating |
+| Silent | None | None |
+
+The ringtone is played as a ringtone (`USAGE_NOTIFICATION_RINGTONE`), so the ring volume of the phone applies. Before Android 9 a ringtone cannot repeat and plays once. From Android 13 the vibration is marked as a ringtone vibration, so the user's setting for call vibration applies. `start` and `stop` can be called twice without harm.
+
+The notification channels of calls are silent on purpose. If the channel made the sound, Android would play it once when the notification appears, and it could not stop at the exact moment the call is answered on the other screen. A ringtone that the app starts and stops follows the call state exactly, and it also rings when the app is on screen and when notifications are switched off.
+
+**2. A call notification appears.** While the app is not on screen, the notification uses its own channel ("Incoming calls", high importance) and its own notification ID, so Android shows it on top of other apps. It carries a full-screen intent. While the app is on screen, the app shows its own incoming call screen, and the notification stays quiet in the status bar.
+
+**3. The user answers, declines or opens the app.**
+
+| Tap | Goes to | What happens |
+|---|---|---|
+| "Answer" | `MainActivity`, directly (`PendingIntent.getActivity`) with the action `ACTION_ANSWER_CALL` and the call ID | The app opens. When the activity is on screen (`onResume`) it posts `acceptCall()` to the call thread. |
+| "Decline" | `SessionForegroundService` (`PendingIntent.getService`) | The service posts `rejectCall()` to the call thread, if the call still rings. The app is not opened. |
+| The notification itself | `MainActivity` | The app opens on the incoming call screen |
+
+**Why "Answer" goes to the activity and not to the service.** Two rules of Android meet here. Since Android 12 a service that was started by a tap on a notification may not open an activity (this is called a notification trampoline). And a call needs the camera, which Android gives only to an app that is on screen. So "Answer" starts the activity directly, and the activity answers. "Decline" needs neither a screen nor a camera, so it goes to the service and the user stays where they were.
+
+Details of the answer path (`MainActivity`):
+
+- The intent carries the **call ID**. The call is answered only if a call with this ID still rings. An old notification cannot answer a newer call.
+- The request is **used once**. An activity that Android recreates gets its old intent again, and the recent apps list starts the app with its old intent too. Neither answers a call.
+- If the answer is refused, for example because camera and microphone were never allowed, the refusal is logged and **the call keeps ringing**. The incoming call screen is on display by then, and "Accept" there asks for the permissions in the normal way.
+
+"Hang up" and "Leave room" work like "Decline": the service receives the tap and posts `endCall()`, or `endCall()` and `ConnectionManager.shutdown()`, to the call thread. A refused command is logged, not thrown.
+
+### The lock screen
+
+While a call exists (any call status but `IDLE`), `MainActivity` allows itself on top of the lock screen and turns the screen on (`setShowWhenLocked`, `setTurnScreenOn`, or the window flags before Android 8.1). It also keeps the screen on. When the call is over, all three are switched off and the lock screen is back in charge.
+
+Together with the full-screen intent of the notification this gives the behaviour of a phone call: a locked phone lights up and shows the incoming call screen, and the user can answer without unlocking. On a phone that is unlocked and in use, Android shows the notification on top of the current app and does not open the call screen by itself.
+
+The activity listens to the call state for this. It registers the listener in `onCreate` and removes it in `onDestroy`. The callback arrives on the call thread and only hands the change to the main thread, where the window lives.
+
+### A chat message while the app is not on screen
+
+The conversation is owned by Kotlin (`ChatManager`), and the session service keeps the process alive, so a message arrives and is confirmed while the app is in the background, even when JavaScript is paused.
+
+`MessageNotifier` listens to the chat state. For a new message from the other phone that arrives while the app is not on screen it shows one notification on the channel "Messages": the number of unread messages as the title, the text of the newest message, and a tap opens the app. A newer message replaces the older notification. The notification is removed when the app comes back on screen and when the conversation is emptied because the room was left. While the app is on screen no notification is shown: the app shows the message and the unread badge itself.
+
+### Media, screen and reloads
 
 **What happens to media when the app leaves the screen.** `AppVisibilityMonitor` counts the started activities of the app. When none is started (Home button, another app, screen locked), the app counts as not visible.
 
@@ -109,9 +197,9 @@ The user's own choice is kept apart from this temporary reason (`LocalMediaContr
 
 **JavaScript reload during a call** (development builds only). The start-up routine subscribes to the events and then asks Kotlin for the current snapshots. The call route opens again for the running call.
 
-**Screen.** The activity is locked to portrait, so turning the phone does not recreate the activity or the video surfaces. While a call is shown the video view keeps the display on (`keepScreenOn`), so the screen does not time out and close the camera in the middle of a call. If the user switches the screen off with the power button, the app counts as not visible and the camera closes as described above. Outside a call the display follows the system timeout. See [Limitations](LIMITATIONS.md).
+**Screen.** The activity is locked to portrait, so turning the phone does not recreate the activity or the video surfaces. While a call exists the activity keeps the display on, and so does the video view while it is shown (`keepScreenOn`), so the screen does not time out and close the camera in the middle of a call, and a ringing call stays visible for as long as it rings. If the user switches the screen off with the power button, the app counts as not visible and the camera closes as described above. Outside a call the display follows the system timeout. See [Limitations](LIMITATIONS.md).
 
-**Limits.** The Host must have the app on screen to see an incoming call: there is no service and no notification while the Host only waits. See [Limitations](LIMITATIONS.md).
+**Limits.** How well a room survives a long wait with the screen off depends on the phone, and what the user sees of an incoming call depends on two settings of the phone. See [Limitations](LIMITATIONS.md#7-a-waiting-host-depends-on-the-session-service).
 
 ## 5. Permission denial and recovery
 
@@ -170,7 +258,9 @@ WebRTC's audio module is created with the hardware echo canceller and noise supp
 
 **At the end of a call** (`AudioRouter.deactivate`): the route is reset, the mode from before the call is restored, and audio focus is given back. Each step is the mirror of a step in `activate`, in the same class.
 
-Limits of the audio handling are in [Limitations](LIMITATIONS.md): the route is chosen when call audio starts and when focus returns, there is no button to choose it, there is no ringtone, and the local Mute button does not show an interruption.
+Ringing for an incoming call is not part of `AudioRouter`. It happens before call audio starts and is done by `IncomingCallAlert` (section 4).
+
+Limits of the audio handling are in [Limitations](LIMITATIONS.md): the route is chosen when call audio starts and when focus returns, there is no button to choose it, the caller hears no ring-back tone, and the local Mute button does not show an interruption.
 
 ## 7. Camera trouble
 
@@ -202,7 +292,7 @@ A call holds things the phone has only one of: the camera, the microphone, the a
 | # | Step | Where |
 |---|---|---|
 | 1 | All timers are cancelled: ring, connect, ICE restart, reconnect window | `CallTimers.cancelAll` |
-| 2 | `ENDED` with the reason is published. JavaScript closes the call screen. The foreground service is asked to stop. | `CallStateStore`, `CallServiceController` |
+| 2 | `ENDED` with the reason is published. JavaScript closes the call screen. The session service goes back to the room notification and gives up the camera and microphone types, or stops if no room is left. The lock screen is back in charge. | `CallStateStore`, `SessionServiceController`, `MainActivity` |
 | 3 | The remote video track is taken from its views, then the local one | `VideoRouter.setTrack(…, null)` |
 | 4 | The peer connection is disposed. Queued candidates are dropped. | `PeerLink.release` |
 | 5 | The camera is stopped, then disposed | `LocalMedia.release` |
@@ -218,7 +308,9 @@ The video views release their own drawing surface when they leave the screen (`R
 
 **The connection has the same discipline.** `stopLocalServer()`, `disconnectFromHost()` and a failed connection all go through `ConnectionManager.releaseSessions`: a `leave` message is sent when the phone is in a room, the socket or the server is closed, timers are cancelled, and the binding to the local network is removed.
 
-**How release was checked.** Each step writes a log line ("Media released", "Call audio off", "Call service stopped"). In the tests these lines appeared after each ended call, and a new call could be started right after. See [Testing](TESTING.md).
+**The room has its own end.** When the room is left, `ChatManager` empties the conversation, `MessageNotifier` removes its notification, and the session service stops ("Session service stopped" in the log).
+
+**How release was checked.** Each step writes a log line ("Media released", "Call audio off"). In the tests of version 1.0 these lines appeared after each ended call together with "Call service stopped", the line of the earlier call-only service, and a new call could be started right after. See [Testing](TESTING.md).
 
 ## 9. No duplicate listeners, no leaks
 
@@ -230,7 +322,7 @@ The video views release their own drawing surface when they leave the screen (`R
 
 **One emitter in Kotlin.**
 
-- `P2PCallModule` is the only class that emits events. It adds one listener to each state store when it is created.
+- `P2PCallModule` is the only class that emits events. It adds one listener to each state store (connection, call, discovery, chat) and one for reactions when it is created.
 - React Native calls `invalidate()` before it creates the module again. There the listeners are removed and a running search for Hosts is stopped. A reload does not leave an old module emitting a second copy of every event.
 
 This was checked on an emulator: after a JavaScript reload while hosting, the state was shown again and every change produced exactly one event.
@@ -239,6 +331,10 @@ This was checked on an emulator: after a JavaScript reload while hosting, the st
 
 - A component that registers a listener in an effect removes it in the cleanup of the same effect (app state, back button, keyboard).
 - In Kotlin, the audio focus request (`AudioRouter`), the NSD registration (`ServiceAdvertiser`) and the NSD search (`HostBrowser`) are each started and stopped in the same class. `AppVisibilityMonitor` registers once and lives as long as the process.
+- `SessionServiceController` and `MessageNotifier` add their listeners (connection, call, chat, visibility) when they are created and remove them in `release()`. `MainActivity` adds its call listener in `onCreate` and removes it in `onDestroy`. `IncomingCallAlert` stops the ringtone and the vibration in the same class that started them.
+- The chat tells Kotlin that it is open while the chat screen has the focus or the chat sheet is visible, and the app is in front. It tells Kotlin that it is closed in the cleanup of the same effect, which also runs on unmount (`useChatOpenState`, used by the screen and the sheet). The unread count cannot stay switched off by a screen that is gone, and a message that arrives while the app is in the background counts as unread.
+- The setting for reduced motion is watched by one listener for the whole app (`useReducedMotion`). It is added once and, like `AppVisibilityMonitor`, lives as long as the app.
+- A reaction is removed from its store when its animation ends, and the store is emptied when the call ends, so emojis of one call cannot appear in the next.
 - Every timer is a stored job, cancelled when its status is left. All timers of a call are cancelled in one call (`CallTimers.cancelAll`).
 - Every coroutine runs in the scope of the call thread. Nothing uses a global scope.
 

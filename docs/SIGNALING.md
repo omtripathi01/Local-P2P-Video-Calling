@@ -12,6 +12,7 @@ Contents:
 8. [Negotiation rules](#8-negotiation-rules)
 9. [ICE without STUN or TURN](#9-ice-without-stun-or-turn)
 10. [Bad input](#10-bad-input)
+11. [Chat and reactions](#11-chat-and-reactions)
 
 ## 1. What signaling is
 
@@ -20,7 +21,7 @@ WebRTC sends audio and video directly between two devices. Before it can do that
 - a **session description** (SDP): which audio and video it sends and with which codecs. One side makes an _offer_, the other an _answer_.
 - **network addresses** (ICE candidates): where it can receive media.
 
-WebRTC does not define how these travel. The channel that carries them is called signaling. In LocalCall the same channel also carries the call events: ring, accept, decline, end.
+WebRTC does not define how these travel. The channel that carries them is called signaling. In LocalCall the same channel also carries the call events (ring, accept, decline, end), the text chat and the emoji reactions (section 11).
 
 Only small text messages pass through signaling. Audio and video never do.
 
@@ -51,7 +52,7 @@ Every message has the same shape:
 |---|---|
 | `v` | Protocol version (`Config.PROTOCOL_VERSION`, now 1). It is checked on every message. |
 | `type` | The kind of message. |
-| `callId` | The call the message belongs to. `null` on session messages, required on call messages. |
+| `callId` | The call the message belongs to. `null` on session messages and chat messages, required on call messages. |
 | `payload` | Data specific to the type. An empty object when the type needs none. |
 
 One class, `SignalingCodec`, builds and parses every message. No other class knows the JSON format. In Kotlin a message is a value of the sealed interface `SignalingMessage`, so the compiler checks that every type is handled.
@@ -79,8 +80,16 @@ Call messages (all carry `callId`):
 | `ice_candidate` | both | `sdpMid`, `sdpMLineIndex`, `candidate` | One network address at which the sender can receive media. |
 | `media_state` | both | `microphoneEnabled`, `cameraEnabled` | What the receiver can hear and see right now. The receiver shows "camera off" in place of a frozen picture. |
 | `call_end` | both | none | Hang-up, cancel while ringing, or a timeout. |
+| `reaction` | both | `emoji` | One emoji that both phones show for a moment during the call. See section 11. |
 
-The sub-types in Kotlin mirror this table: `CallMessage` is every message with a `callId`, and `NegotiationMessage` (`offer`, `answer`, `ice_candidate`) is the part that the call layer passes to the media session without reading it.
+Chat messages (`callId` is `null`):
+
+| Type | Direction | Payload | Meaning |
+|---|---|---|---|
+| `chat_message` | both | `id`, `text`, `sentAt` | One text message. The sender creates the `id` (a UUID). `sentAt` is the sender's clock in milliseconds since 1970. |
+| `chat_ack` | both | `id` | The message with this `id` arrived. The sender marks it as delivered. |
+
+The sub-types in Kotlin mirror these tables: `CallMessage` is every message with a `callId`, `NegotiationMessage` (`offer`, `answer`, `ice_candidate`) is the part that the call layer passes to the media session without reading it, and `ChatSignal` (`chat_message`, `chat_ack`) is the part that the connection layer passes to the chat layer without reading it.
 
 ## 5. Rooms, identity and discovery
 
@@ -153,7 +162,7 @@ The end reasons are the values of `CallEndReason` in `core/call/CallSnapshot.kt`
 - **ICE restart.** A new `offer` and `answer` for the same call and the same `callId`. The camera, the microphone and the peer connection stay. See [Connection handling](CONNECTION.md#7-reconnection-of-the-media-path).
 - **An offer without an answer is sent again, not replaced.** If the last offer got no answer (most likely the link was down), the same offer is sent again.
 - **An answer that is not expected is ignored.** When an offer was sent twice, the answer can arrive twice. Only the first is applied.
-- **Only room members talk.** The Host passes on call messages only from the socket that is in the room. The Client passes on call messages only after its `join` was confirmed.
+- **Only room members talk.** The Host passes on call messages and chat messages only from the socket that is in the room. The Client passes them on only after its `join` was confirmed.
 
 ## 9. ICE without STUN or TURN
 
@@ -182,7 +191,7 @@ Settings that support this (`WebRtcEngine` and `PeerLink`):
 
 **Does not work when** the access point isolates clients from each other, the phones are on different subnets with no route between them, a VPN on either phone takes the traffic away from the local network, or either phone is only on mobile data. None of these can be solved without a relay server. They are listed in [Limitations](LIMITATIONS.md#1-local-network-only).
 
-Media is encrypted even without any server: WebRTC always uses DTLS-SRTP. The signaling channel is not encrypted (see [Limitations](LIMITATIONS.md#5-signaling-is-not-encrypted-and-not-authenticated)).
+Media is encrypted even without any server: WebRTC always uses DTLS-SRTP. The signaling channel is not encrypted, and the chat travels on it as plain text (see [Limitations](LIMITATIONS.md#5-signaling-is-not-encrypted-and-not-authenticated)).
 
 ## 10. Bad input
 
@@ -193,4 +202,109 @@ Text from the network is not trusted. `SignalingCodec.decode` never throws:
 | Another protocol version | Answers `join_reject` with `VERSION_MISMATCH` and closes the socket | The connection fails with `E_VERSION_MISMATCH` |
 | Not JSON, unknown type, missing field, call message without `callId` | Logged and ignored. The connection stays open. | The same |
 | A message only the other role may send (`join` to a Client, `join_ack` to a Host) | Logged and ignored | The same |
-| A call message from a socket that is not in the room | Logged and ignored | Not applicable |
+| A call message or a chat message from a socket that is not in the room | Logged and ignored | Not applicable |
+| A `chat_message` with an empty `id`, an `id` longer than 64 characters, no text, only spaces, or more than 1000 characters | Logged and ignored. No `chat_ack` is sent. | The same |
+| A `chat_ack` with an empty or too long `id`, or for a message this phone does not wait for | Ignored | The same |
+| A `reaction` whose emoji is not one of the six allowed | Logged and ignored | The same |
+| A `reaction` with the `callId` of another call | Dropped, like every late call message | The same |
+
+The limits are values of `Config` (`CHAT_MAX_LENGTH`, `CHAT_MAX_ID_LENGTH`, `REACTION_EMOJIS`). The codec refuses what the app would never send itself, so the screen cannot be made to show an over-long text or an arbitrary string as a "reaction".
+
+## 11. Chat and reactions
+
+Chat and reactions are three more message types on the signaling link. The envelope and the protocol version did not change, so every earlier message has the same format as before.
+
+An app of version 1.0 does not know the three types. It logs and ignores them (section 10), so the two versions can still connect and call each other. A chat message sent to version 1.0 is never confirmed and stays marked as sending, and a reaction is not shown there.
+
+### Why chat belongs to the room and a reaction to a call
+
+| | Chat | Reaction |
+|---|---|---|
+| Messages | `chat_message`, `chat_ack` | `reaction` |
+| `callId` | `null` | The current call |
+| Works | While a second phone is in the room, with or without a call | Only while the call is `ACTIVE` |
+| Kotlin class | `core/chat/ChatManager` | `core/call/CallReactions`, called by `CallManager` |
+| Is it state? | Yes. The conversation is a snapshot (`ChatSnapshot`) with a revision number. | No. A reaction is an event. It is shown once and forgotten. |
+
+- **Chat is room-level.** Two people want to write before a call, between two calls and during one. A chat message that carried a `callId` would be dropped as "late" the moment the call ended. So chat messages carry none, and the connection layer routes them by type to a second handler (`PeerChannel.setChatMessageHandler`), next to the one for call messages.
+- **A reaction is call-level.** It is a comment on what is on screen now. It carries the `callId`, so a reaction that arrives after its call ended is dropped by the same rule as every other late call message.
+
+### Chat: delivery
+
+Delivery is **at-least-once**, with duplicates removed by the receiver:
+
+1. The sender gives the message a new `id`, adds it to its conversation as `PENDING` and sends `chat_message`.
+2. The receiver answers `chat_ack` with the same `id`. It answers every time, also for a copy.
+3. The receiver adds the message to its conversation, unless a message with this `id` is already there.
+4. The sender marks the message `DELIVERED` when the `chat_ack` arrives.
+5. When the link returns after a drop (`peerConnected` goes from false to true), the sender sends every message that is still `PENDING` again, in the order in which they were written.
+
+A message is therefore not lost by a short break, and it is not shown twice. The cost is one small confirmation per message.
+
+```mermaid
+sequenceDiagram
+    participant A as Phone A, ChatManager
+    participant B as Phone B, ChatManager
+    Note over A,B: both phones are in the room
+    A->>B: chat_message with id 1
+    Note over A: message 1 is PENDING
+    Note over B: message 1 added. Unread count plus one if the chat is not open.
+    B-->>A: chat_ack with id 1
+    Note over A: message 1 is DELIVERED
+    Note over A,B: the network drops, and neither phone has noticed yet
+    A-xB: chat_message with id 2 is lost on the way
+    Note over A: message 2 stays PENDING
+    Note over A,B: both phones notice the drop and show Reconnecting. The conversation stays.
+    Note over A: the user writes message 3. Nothing is sent. It is PENDING and waits.
+    Note over A,B: the Client rejoins the room within 30 s
+    A->>B: chat_message with id 2, sent again
+    A->>B: chat_message with id 3, sent for the first time
+    B-->>A: chat_ack with id 2
+    B-->>A: chat_ack with id 3
+    Note over A: messages 2 and 3 are DELIVERED
+    Note over A,B: another case. Message 4 arrived, but its chat_ack was lost in a drop.
+    A->>B: chat_message with id 4, sent again after the rejoin
+    Note over B: id 4 is already in the conversation. The copy is dropped.
+    B-->>A: chat_ack with id 4, sent every time
+    Note over A: message 4 is DELIVERED
+```
+
+Other rules of the chat (`ChatManager`):
+
+| Rule | Value | Where |
+|---|---|---|
+| Longest message | 1000 characters, after spaces at both ends were removed | `Config.CHAT_MAX_LENGTH`. Checked on send and on receive. |
+| Kept messages | The newest 200. Older ones are dropped. | `Config.CHAT_MAX_MESSAGES` |
+| When writing is allowed | While the connection status is `CONNECTED` or `RECONNECTING`: a second phone is in the room. The snapshot says so in its field `available`. Otherwise `sendChatMessage()` is refused with `E_NOT_CONNECTED`. | `ChatManager.followRoom` |
+| End of the conversation | When the room is left (any other connection status) the conversation is emptied on that phone. A short drop of the link does not empty it. | `ChatManager.followRoom` |
+| Unread count | Plus one for each message from the other phone that arrives while the chat is not open. Opening the chat (`setChatOpen(true)`) sets it to zero. | `ChatManager.setOpen` |
+| Storage | None. The conversation is in memory only. | |
+| Logging | The text of a message is never written to the log, only its length. | `p2pCall.service.ts` |
+
+There is no "read" confirmation. `DELIVERED` means the other phone has the message, not that a person saw it.
+
+### Reactions
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant A as Phone A, CallManager and CallReactions
+    participant B as Phone B, CallManager and CallReactions
+    Note over A,B: the call is ACTIVE
+    User->>A: taps an emoji, sendReaction
+    Note over A: checks that the call is ACTIVE, the emoji is one of the six, and 300 ms have passed since the last one
+    A->>B: reaction with callId and emoji
+    Note over A: onReaction event with mine true. The emoji floats up on this screen.
+    Note over B: the codec checks the emoji, CallManager checks the callId
+    Note over B: onReaction event with mine false. The emoji floats up on this screen.
+    Note over A,B: no answer is sent. After about 2.6 s the emoji is gone on both screens.
+```
+
+| Rule | Value | Where |
+|---|---|---|
+| Allowed emojis | Six: thumbs up, red heart, tears of joy, open mouth, clapping hands, party popper | `Config.REACTION_EMOJIS` in Kotlin, `APP_CONFIG.reactionEmojis` in TypeScript. The two lists must stay equal. |
+| When | Only while the call is `ACTIVE`. Otherwise `sendReaction()` is refused with `E_INVALID_STATE`. | `CallManager.sendReaction` |
+| Rate limit | A reaction sooner than 300 ms after the last sent one is dropped without an error | `Config.REACTION_MIN_INTERVAL_MS` |
+| No link | If the message cannot be sent, the command is refused with `E_NOT_CONNECTED` and the emoji is not shown on the sender either: both screens show the same. | `CallReactions.send` |
+| Delivery | Best effort. No confirmation and no re-send: a reaction that is late has no meaning. | |
+| Not in the snapshot | A reaction has its own event, `onReaction`, and is not part of `CallSnapshot`. A snapshot says what is true now, and a reaction is true for a moment only. | `CallReaction` |

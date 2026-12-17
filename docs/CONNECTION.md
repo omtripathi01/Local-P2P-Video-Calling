@@ -241,6 +241,9 @@ Commands that do not fit the current status are refused:
 | `rejectCall()` | Status `INCOMING` | `E_INVALID_STATE` |
 | `endCall()` | None. With no call it does nothing. On a ringing incoming call it declines. | |
 | `toggleMicrophone()`, `toggleCamera()`, `switchCamera()` | Camera and microphone are open | `E_INVALID_STATE` |
+| `sendReaction(emoji)` | Status `ACTIVE`, the emoji is one of the six allowed, the link is up | `E_INVALID_STATE`, `E_INVALID_ARGUMENT`, `E_NOT_CONNECTED` |
+
+The chat does not depend on the call. `sendChatMessage(text)` needs a second phone in the room (connection status `CONNECTED` or `RECONNECTING`) and a text of 1 to 1000 characters. Otherwise it is refused with `E_NOT_CONNECTED` or `E_INVALID_ARGUMENT`. See [Signaling](SIGNALING.md#11-chat-and-reactions).
 
 ## 7. Reconnection of the media path
 
@@ -332,8 +335,8 @@ The codes are defined once in Kotlin (`core/common/ErrorCode.kt`) and mirrored i
 | Code | Meaning | Arrives as |
 |---|---|---|
 | `E_INVALID_STATE` | The command does not fit the current state | Rejected promise |
-| `E_INVALID_ARGUMENT` | Address, port or room code is not valid | Rejected promise |
-| `E_NOT_CONNECTED` | A call was started without being in a room | Rejected promise |
+| `E_INVALID_ARGUMENT` | Address, port or room code is not valid. Also: a chat message that is empty or too long, or an emoji that is not an allowed reaction. | Rejected promise |
+| `E_NOT_CONNECTED` | A call was started without being in a room. Also: a chat message with no second phone in the room, or a reaction while the link is down. | Rejected promise |
 | `E_ALREADY_RUNNING` | Hosting or connecting is already in progress | Rejected promise |
 | `E_NO_NETWORK` | The phone has no address on a local network | Rejected promise |
 | `E_PERMISSION_DENIED` | Camera or microphone permission is missing | Rejected promise |

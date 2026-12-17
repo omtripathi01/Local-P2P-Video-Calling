@@ -5,9 +5,10 @@ LocalCall is an Android app for one-to-one video calls between two phones on the
 - One phone is the **Host**. It runs the signaling server inside the app, creates a room code and accepts or declines incoming calls.
 - The other phone is the **Client**. It finds the Host on the network, or takes its address from the user, joins the room and starts the call.
 - Audio and video travel **directly** between the two phones with WebRTC.
+- The two phones can also **chat** while they are in the room, and send **emoji reactions** during a call. Both use the same local link.
 - There is **no cloud backend, no external signaling server, no STUN server and no TURN server**. Nothing but the two phones is needed.
 
-**APK and screen recording:** see the [Releases page](https://github.com/omtripathi01/local-p2p-video-call/releases) of this repository.
+**APK and screen recording:** see the latest release on the [Releases page](https://github.com/omtripathi01/local-p2p-video-call/releases) of this repository.
 
 ## Contents
 
@@ -19,6 +20,7 @@ LocalCall is an Android app for one-to-one video calls between two phones on the
 - [How to use the app](#how-to-use-the-app)
 - [How it works](#how-it-works)
 - [Dependencies](#dependencies)
+- [Permissions](#permissions)
 - [Project structure](#project-structure)
 - [Scripts](#scripts)
 - [Troubleshooting](#troubleshooting)
@@ -31,8 +33,13 @@ LocalCall is an Android app for one-to-one video calls between two phones on the
 | Connection | Host and Client modes. Local WebSocket server on the Host. Room code. Discovery of Hosts with Android NSD, or manual entry of address, port and room code. Connection status on screen. Clear messages for every failure. |
 | Reconnection | A lost signaling link is rejoined with the same identity. A lost media path is repaired with an ICE restart. Both have a limit of 30 seconds. |
 | Call | Call from Client to Host. Incoming call screen with Accept and Decline. Two-way video and audio. Own picture and the other phone's picture. |
-| Controls | Mute and unmute, camera off and on, switch between front and rear camera, end the call. |
-| Lifecycle | Foreground service during a call. The camera closes in the background and reopens on return. Permission denial and recovery. Audio focus. One cleanup path that releases camera, microphone and WebRTC objects. |
+| Controls | Mute and unmute, camera off and on, switch between front and rear camera, end the call. The controls hide after a few seconds without a touch, and a tap on the video shows them again. |
+| Chat | Text messages between the two phones while both are in the room, also during a call. A message shows "sending" until the other phone confirms it. A message written during a short break of the link is sent again when the link returns. An unread count. The conversation is kept in memory only and ends with the room. |
+| Reactions | Six emojis that either phone can send during a call. Each one rises over the video on both phones for a moment and then disappears. |
+| Notifications | While a room is open: a quiet notification with **Leave room**. An incoming call while the app is not on screen: the phone rings and vibrates, and a call notification offers **Answer** and **Decline**. During a call: a notification with the call time and **Hang up**. A chat message that arrives while the app is not on screen: a message notification. |
+| Lock screen | An incoming call turns the screen on and is shown over the lock screen. |
+| Lifecycle | One foreground service for the whole session, so a Host that leaves the app can still be reached. The camera closes in the background and reopens on return. Permission denial and recovery. Audio focus. One cleanup path that releases camera, microphone and WebRTC objects. |
+| Look and feel | One dark theme built from design tokens. Icons, round icon buttons and shared components. Animations with one set of motion values, switched off for loops when the phone asks for reduced motion. |
 
 ## Requirements
 
@@ -137,10 +144,13 @@ Put both phones on the same Wi-Fi network, or connect one phone to the hotspot o
 ### Host (phone A)
 
 1. Open the app and choose **Host a call**.
-2. Press **Start hosting**. The app starts the local server and shows the **room code**, the **address** and the **port**. The status is "Waiting for the other phone".
-3. Keep the app open. When the Client joins, the status changes to "Connected".
-4. When the Client calls, the incoming call screen opens by itself. Press **Accept** or **Decline**. On the first accept, allow camera and microphone.
-5. **Stop hosting** closes the room and tells the Client.
+2. Press **Start hosting**. On Android 13 and later the app first asks whether it may show notifications: allow it, or the notifications of this list are not shown. The app then starts the local server and shows the **room code**, the **address** and the **port**. The status is "Waiting for the other phone".
+3. When the Client joins, the status changes to "Connected". You may leave the app while you wait: a notification shows that the room is open, and the room stays reachable.
+4. When the Client calls, the phone rings.
+   - With the app on screen, the incoming call screen opens by itself. Press **Accept** or **Decline**.
+   - With the app in the background or the phone locked, a call notification appears. **Answer** opens the app and answers the call. **Decline** declines it without opening the app.
+   - On the first accept, allow camera and microphone.
+5. **Stop hosting** closes the room and tells the Client. **Leave room** in the notification does the same.
 
 ### Client (phone B)
 
@@ -151,6 +161,15 @@ Put both phones on the same Wi-Fi network, or connect one phone to the hotspot o
 3. When the status is "Connected", press **Start video call**. On the first call, allow camera and microphone.
 4. Wait for the Host to accept. If the Host declines, is busy or does not answer in 30 seconds, the app says so.
 
+### Chat
+
+While both phones are in the room, the Host screen and the Join screen show an entry for the chat, with the number of unread messages. Either phone can write. During a call the chat opens from the call controls, on top of the video.
+
+- A message is marked as sending until the other phone has confirmed it, and as delivered after that.
+- A message written while the link is down for a moment waits and is sent when the link returns.
+- A message that arrives while the app is not on screen is shown as a notification.
+- The conversation is not stored. It is gone when the room is closed or left.
+
 ### During a call
 
 | Control | Effect |
@@ -158,9 +177,13 @@ Put both phones on the same Wi-Fi network, or connect one phone to the hotspot o
 | Mute / Unmute | Closes or opens the microphone. The other phone shows that this phone is muted. |
 | Camera off / Camera on | Closes or opens the camera. The other phone shows a placeholder. |
 | Flip | Switches between the front and the rear camera |
+| Reactions | Opens a row of six emojis. A tap sends one: it floats up over the video on both phones and fades. |
+| Chat | Opens the chat on top of the video. The button shows the number of unread messages. |
 | End call | Ends the call on both phones. The phones stay connected and can call again. |
 
-If the network drops, both phones show "Reconnecting…" and the call continues when the network returns within 30 seconds. If the app goes to the background, the call continues as an audio call with a notification, and video returns when the app is opened again.
+The controls hide after about four seconds without a touch. A tap on the video shows them again.
+
+If the network drops, both phones show "Reconnecting…" and the call continues when the network returns within 30 seconds. If the app goes to the background, the call continues as an audio call with a notification that shows the call time and a **Hang up** button, and video returns when the app is opened again.
 
 ## How it works
 
@@ -181,13 +204,15 @@ flowchart LR
         BCORE -- "state snapshots" --> BUI
     end
     ACORE -. "1 NSD: the Host advertises its room" .-> BCORE
-    BCORE -- "2 WebSocket: join, ring, offer, answer, ICE candidates" --> ACORE
+    BCORE -- "2 WebSocket: join, ring, offer, answer, ICE candidates, chat, reactions" --> ACORE
     ACORE <== "3 WebRTC: audio and video, direct" ==> BCORE
 ```
 
 - **React Native draws the screens. Kotlin owns the call.** Connection, signaling, call state, camera, audio and WebRTC live in a Kotlin core that exists once per app process. A screen change, a JavaScript reload or the background does not end a call.
 - **Commands go down, snapshots come up.** JavaScript sends a command through a Turbo Native Module. Kotlin answers with the full new state as an event. The screen only draws the latest state.
 - **Signaling runs on the Host phone.** The Client connects to a WebSocket server inside the Host app and exchanges the call events, the SDP offer and answer, and the ICE candidates.
+- **Chat and reactions use the same link.** They are three more message types on the WebSocket. No second connection and no data channel is opened for them.
+- **One foreground service keeps the session alive.** It runs while a room is open or a call exists, shows the matching notification, and lets the phone ring for an incoming call.
 - **Media is direct.** WebRTC is given no ICE servers, so the phones use only their own local addresses.
 
 The full diagrams are in the documents below: the [architecture diagram](docs/ARCHITECTURE.md#2-the-four-layers) and the [signaling flow diagram](docs/SIGNALING.md#6-the-full-flow).
@@ -208,6 +233,8 @@ Runtime packages (`package.json`):
 | `react-native-safe-area-context` | 5.11.1 | Safe area insets for edge-to-edge layout |
 | `zustand` | 5.1.0 | Stores that mirror the state pushed from Kotlin |
 | `@tanstack/react-query` | 5.108.7 | Promise state for native commands and for the permission status |
+| `lucide-react-native` | 1.94.0 | The icon set. One consistent family of line icons. It is imported in one file only (`src/shared/ui/Icon.tsx`), so the rest of the app names an icon and does not know the library. |
+| `react-native-svg` | 15.16.2 | Draws the icons. Lucide icons are SVG drawings, and React Native has no SVG support of its own. It is the one new library with native code. |
 
 Native Android libraries (`android/app/build.gradle`):
 
@@ -218,7 +245,11 @@ Native Android libraries (`android/app/build.gradle`):
 | `org.jetbrains.kotlinx:kotlinx-coroutines-android` | 1.10.2 | The single "call thread" of the native core and its timers |
 | `com.facebook.react:react-android`, `hermes-android` | from React Native 0.88.2 | React Native itself and the Hermes JavaScript engine |
 
-Android platform APIs used without a library: NSD (`NsdManager`) for discovery, `AudioManager` for audio mode, focus and route, `ConnectivityManager` for binding to the local network, a foreground service, and `org.json` for the signaling messages.
+Android platform APIs used without an added library: NSD (`NsdManager`) for discovery, `AudioManager` for audio mode, focus and route, `ConnectivityManager` for binding to the local network, a foreground service, notifications in Android's call style (`NotificationCompat.CallStyle` from `androidx.core`, which React Native already brings in), `RingtoneManager` and `Vibrator` for ringing, and `org.json` for the signaling messages.
+
+Animations use React Native's own `Animated` API with the native driver. No animation library was added.
+
+`npm audit` reports one open advisory of moderate severity, in `css-what` below `react-native-svg`. The code in question is not called by this app. See [Limitations](docs/LIMITATIONS.md#27-an-open-advisory-below-the-icon-library).
 
 Development tools:
 
@@ -237,6 +268,25 @@ Build toolchain: Gradle 9.4.1, Kotlin 2.2.0, JDK 17. Kotlin warnings are treated
 
 Not used, on purpose: no Firebase, no Supabase, no backend, no hosted signaling, no third-party calling SDK, no STUN or TURN server, no HTTP client.
 
+## Permissions
+
+All permissions are declared in `android/app/src/main/AndroidManifest.xml`. Only three are asked from the user: camera, microphone and notifications. The others are granted at install.
+
+| Permission | Why the app needs it |
+|---|---|
+| `INTERNET` | Sockets on the local network: signaling and media. Nothing leaves the network. |
+| `ACCESS_NETWORK_STATE` | Finds the Wi-Fi or hotspot network and binds the app to it |
+| `CAMERA` | Video. Asked when a call starts or is answered. |
+| `RECORD_AUDIO` | Audio. Asked together with the camera. |
+| `MODIFY_AUDIO_SETTINGS` | Call audio mode and the loudspeaker route |
+| `POST_NOTIFICATIONS` | The notifications of the room, of a call and of a chat message. Asked from Android 13. The call itself works without it. |
+| `FOREGROUND_SERVICE` | The session service that keeps the room and the call alive while the app is not on screen |
+| `FOREGROUND_SERVICE_CAMERA`, `FOREGROUND_SERVICE_MICROPHONE` | Android wants one permission per kind of work of a foreground service. These two cover a call. |
+| `FOREGROUND_SERVICE_CONNECTED_DEVICE` | **New.** The kind of work while a room is open and no call runs: a connection to another device. |
+| `CHANGE_WIFI_MULTICAST_STATE` | **New.** From Android 14 a service of the kind "connected device" must also hold one permission from a fixed list that shows the app talks to another device. This is the one that fits a session on the local Wi-Fi network. |
+| `USE_FULL_SCREEN_INTENT` | **New.** An incoming call opens the app over the lock screen. The user or the phone maker can switch this access off: see [Limitations](docs/LIMITATIONS.md#24-the-call-notification-depends-on-settings-of-the-phone). |
+| `VIBRATE` | **New.** An incoming call vibrates, and icon buttons give a short touch feedback. |
+
 ## Project structure
 
 JavaScript and TypeScript:
@@ -246,10 +296,17 @@ src/
 ├── app/               Root component, providers, navigation, start-up wiring. No feature logic.
 ├── features/
 │   ├── connection/    Home, Host and Join screens, discovery list, connect form
-│   ├── call/          Incoming, outgoing and in-call screens, call controls
+│   ├── call/          Incoming, outgoing and in-call screens, call controls, emoji reactions
+│   ├── chat/          Chat screen, chat sheet for use during a call, message list, composer
 │   └── permissions/   Camera and microphone permission flow
 ├── native/            The JavaScript half of the bridge: specs, service, events, mappers, video view
-└── shared/            Theme, UI primitives, constants and texts, errors, store factory, utilities
+└── shared/
+    ├── theme/         Design tokens: colours, spacing, radius, type, sizes, elevation, motion values
+    ├── motion/        Animation hooks: appear, press, loop, pop, reduced motion, touch feedback
+    ├── ui/            Shared components. `Icon.tsx` is the only file that imports the icon library.
+    ├── constants/     Settings, error messages, query keys
+    │   └── strings/   All user-facing text, one file per area of the app
+    └── …              Errors, navigation types, the store factory, utilities
 ```
 
 A feature folder holds `screens/`, `components/`, `hooks/` and `store/`, plus an `index.ts` that is its public API. Imports go one way: `app`, then `features`, then `native`, then `shared`. All project imports use the `@/` alias, which maps to `src/`.
@@ -261,14 +318,15 @@ android/app/src/main/java/com/localcall/
 ├── MainApplication.kt, MainActivity.kt
 ├── di/           AppContainer: builds and holds the core objects
 ├── bridge/       Turbo Native Module and native video view. The only package that imports React Native.
-├── service/      Foreground service for calls
+├── service/      The session foreground service, its notifications, the chat message notification
 └── core/
     ├── common/       Call thread, state store, config, error codes, logger
     ├── signaling/    WebSocket server and client, message codec
     ├── connection/   Host and Client sessions, connection state machine, reconnection, network binding
-    ├── call/         Call state machine, timers, negotiation, media controls
+    ├── call/         Call state machine, timers, negotiation, media controls, emoji reactions
+    ├── chat/         The conversation: messages, delivery, unread count
     ├── webrtc/       WebRTC engine, peer connection, camera and microphone, video routing
-    ├── audio/        Audio mode, focus and route
+    ├── audio/        Audio mode, focus and route. Ringtone and vibration for an incoming call.
     ├── discovery/    NSD advertising and search
     └── lifecycle/    App visibility
 ```
@@ -305,6 +363,9 @@ A pre-commit hook runs ESLint and Prettier on the staged files, and the type-che
 - **"Could not reach the host".** Check that both phones are on the same network, that the Host screen still shows "Waiting for the other phone", and that no VPN is on.
 - **The call rings but never connects.** The network lets the WebSocket through but not the media. This happens with client isolation or a VPN. See [Limitations](docs/LIMITATIONS.md#1-local-network-only).
 - **No video from the other phone after it left the app.** The camera closes while an app is in the background or the screen is off. It reopens when the app is on screen again.
+- **An incoming call does not show while the app is in the background.** Check that notifications are allowed for the app. On some phones the permission "Full screen notifications" (or a similar name) must also be on for the call to open over the lock screen. The phone rings in every case, unless it is set to silent.
+- **The phone does not ring.** The app follows the phone's ringer setting: sound and vibration in normal mode, vibration only in vibrate mode, nothing in silent mode.
+- **The chat cannot be written to.** Chat needs a second phone in the room. It is available while the status is "Connected" or "Reconnecting".
 - **Read the log.** Every state change is one log line:
 
   ```sh
@@ -323,9 +384,9 @@ A pre-commit hook runs ESLint and Prettier on the staged files, and the type-che
 | Document | Content |
 |---|---|
 | [Architecture](docs/ARCHITECTURE.md) | Layers, the architecture diagram, why the call logic is in Kotlin, data flow, native methods and events, threading |
-| [Signaling](docs/SIGNALING.md) | The message format, every message, the signaling flow diagram, ICE without STUN or TURN |
+| [Signaling](docs/SIGNALING.md) | The message format, every message, the signaling flow diagram, chat and reactions, ICE without STUN or TURN |
 | [Connection handling](docs/CONNECTION.md) | The connection and call state machines, failures, reconnection, timeouts, network binding, error codes |
-| [Lifecycle](docs/LIFECYCLE.md) | Call termination, background and foreground, permissions, audio interruptions, camera trouble, release of resources, listener hygiene |
+| [Lifecycle](docs/LIFECYCLE.md) | Call termination, background and foreground, the session service and its notifications, ringing, the lock screen, permissions, audio interruptions, camera trouble, release of resources, listener hygiene |
 | [Limitations](docs/LIMITATIONS.md) | Known limitations and open points |
 | [Testing](docs/TESTING.md) | The test checklist: what was tested, with which result, and what was not |
 | [Conventions](docs/CONVENTIONS.md) | The rules this codebase follows |

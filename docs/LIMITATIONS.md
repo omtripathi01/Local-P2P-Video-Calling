@@ -8,6 +8,8 @@ Contents:
 - [Security](#security): 5 and 6
 - [Calls and media](#calls-and-media): 7 to 14
 - [Build and platform](#build-and-platform): 15 to 20
+- [Chat, reactions and notifications](#chat-reactions-and-notifications): 21 to 26
+- [Dependencies](#dependencies): 27
 - [Open points](#open-points)
 
 ## Network
@@ -58,9 +60,11 @@ A room holds the Host and one Client. A second Client receives `ROOM_FULL`.
 
 Signaling uses plain `ws://` on the local network. Anyone on the same network could read or change the signaling messages, and in theory place themselves between the two phones. Audio and video are always encrypted by WebRTC (DTLS-SRTP), but the fingerprints that protect them travel over this unprotected channel.
 
+**Chat is part of this.** Chat messages and reactions are signaling messages. The text of a chat message crosses the network as plain text, and a device in the room could send messages that look like they come from the other phone. A chat message is more private than a call event, so this limitation weighs more now than it did before the chat existed. Do not write anything in the chat that the other users of the network must not read.
+
 **Why.** An encrypted socket needs a certificate, and a server inside a phone on a local network has no trusted one. This was out of scope for a local-network demonstration.
 
-**In production.** Use `wss://` with a certificate created on the device, and show a short pairing code on both screens so the users can confirm that they are connected to each other.
+**In production.** Use `wss://` with a certificate created on the device, and show a short pairing code on both screens so the users can confirm that they are connected to each other. Encrypt chat messages end to end with a key agreed between the two phones, so that even a readable signaling channel shows no text.
 
 ### 6. The room code is an identifier, not a secret
 
@@ -70,19 +74,24 @@ The room code identifies one hosting session and prevents joining the wrong Host
 
 ## Calls and media
 
-### 7. The Host must have the app on screen to receive a call
+### 7. A waiting Host depends on the session service
 
-The foreground service runs only while a call has the camera or microphone open. It does not run while the Host waits for a call or while a call only rings. If the Host app is in the background, Android may pause the process, and an incoming call is not shown: there is no notification for it.
+A foreground service now runs for as long as a room is open, so a Host can leave the app and is still reached: an incoming call rings, shows a notification with "Answer" and "Decline", and opens over the lock screen. The earlier limitation "the Host must have the app on screen" is solved. What is left:
 
-For the same reason, a Host that is swiped away while it only waits cannot send `leave`. The Client sees a lost link and gives up after 30 seconds.
+- **The process must live.** If Android kills the process, the phone restarts or the app crashes, the room is gone and is not opened again. The service is not restarted on purpose (see [Lifecycle](LIFECYCLE.md#3-call-termination-from-either-device)).
+- **Long waits with the screen off were not tested.** The app holds no wake lock and no Wi-Fi lock. Whether a room stays reachable through a long sleep of the phone depends on the phone and on its battery settings. Some phone makers stop background apps more strictly than Android itself does.
+- **Swiping the app away closes the room.** This is intended: a room that stays open with no screen to close it from would be worse. The Client is told at once.
 
-**Why.** Showing an incoming call from the background needs a long-running service for the server and a full-screen call notification. That is a separate piece of work.
+**In production.** Ask the user to exclude the app from battery optimisation, hold a Wi-Fi lock while a room is open, and test on the phones of the main makers.
 
-**In production.** Keep the server in a foreground service while hosting, and present incoming calls with a full-screen notification.
+### 8. Simple ringing
 
-### 8. No ringtone
+An incoming call rings with the phone's default ringtone and a fixed vibration pattern, and follows the phone's ringer mode (normal, vibrate, silent). Limits:
 
-An incoming call is shown on the screen only. No sound is played and the phone does not vibrate. The caller hears no ring-back tone.
+- **The caller hears nothing.** There is no ring-back tone on the Client while it waits for an answer.
+- **No own ringtone.** The app has no ringtone of its own and no setting to choose one.
+- **Before Android 9 the ringtone plays once.** Older versions cannot repeat a ringtone. The vibration repeats on every version.
+- **Do Not Disturb.** The app reads the ringer mode only. How a phone combines Do Not Disturb with the ringer mode differs between phones and was not tested.
 
 ### 9. The camera closes in the background
 
@@ -90,9 +99,7 @@ When the app leaves the screen during a call, the camera is closed and the other
 
 ### 10. The screen is kept on only during a call
 
-The video view asks Android to keep the display on, so the screen does not time out while a call is shown. A video view exists only on the call screen. In the lobby, while the Host waits for a call, the display follows the system's timeout, and limitation 7 applies once the app is no longer on screen.
-
-**Workaround for a long wait.** Set a long screen timeout in the phone's display settings, or touch the screen from time to time.
+While a call exists (ringing included) the app keeps the display on, so the screen does not time out in the middle of a call. In the lobby, while the Host waits for a call, the display follows the system's timeout. This is no longer a problem for receiving a call: the session service keeps the room open while the screen is off (limitation 7), and an incoming call turns the screen on again.
 
 ### 11. A camera that stops delivering frames is not restarted automatically
 
@@ -151,9 +158,76 @@ The app targets API level 36. For apps that target API level 37 or higher, Andro
 
 **Consequence.** Nothing today. When the target API level is raised to 37, the permission must be declared and requested before hosting, joining or searching, or these will fail.
 
+## Chat, reactions and notifications
+
+### 21. The chat is not stored
+
+The conversation lives in memory, on the two phones, for as long as the room exists. It is emptied when the room is closed or left, when the reconnect window ends without a return, and when the app's process ends. There is no history, no export and no search.
+
+- At most 200 messages are kept. Older ones are dropped from the top.
+- A message is text of up to 1000 characters. Pictures, files and voice messages are not supported.
+- A message that was still marked as sending when the room ended is lost.
+
+**Why.** Chat here is a companion to one call session, not a messenger. Storing messages would need a database, a retention rule and protection of the stored text.
+
+**In production.** A local database with an encrypted store, and messages tied to a stable identity of the other phone and not to a room that lives for one session.
+
+### 22. "Delivered" does not mean "read"
+
+A message is marked as delivered when the other phone's app has received it. There is no read confirmation and no "is typing" sign. A message that arrived while the other phone's app was in the background counts as delivered.
+
+**Both phones need the same version.** An app of version 1.0 ignores chat messages and reactions. A message sent to it stays marked as sending, and a reaction is not shown there. Calls between the two versions work.
+
+### 23. Reactions are limited
+
+- **Six emojis.** Thumbs up, red heart, tears of joy, open mouth, clapping hands, party popper. The list is fixed in the code on both sides, and a phone refuses any other emoji it receives.
+- **Only in an active call.** A reaction cannot be sent while the call rings, connects or reconnects.
+- **Not guaranteed.** A reaction is sent once and not confirmed. If the link is down at that moment, the command is refused and the emoji is not shown on either phone.
+- **Rate limit.** A second reaction within 300 ms of the last one is dropped silently.
+
+**Why a fixed set.** The receiver draws what it is sent, large, over the video. With a fixed list the other phone cannot make this one draw arbitrary text.
+
+### 24. The call notification depends on settings of the phone
+
+What the user sees of an incoming call while the app is not on screen depends on two things the app does not control:
+
+- **Notifications must be allowed.** On Android 13 and later the app asks for this when a room is opened or joined. When the user refuses, no notification is shown: not for the room, not for an incoming call, not for a chat message. The phone still rings and vibrates, and the room and the call still work, but the user has to open the app to answer. Android shows the question at most twice. After that the user can allow notifications only in the system settings, and the app does not point there.
+- **Full-screen notifications must be allowed.** This is what opens the call over the lock screen. The user can switch this access off in the system settings, and a phone maker can deliver a phone with it switched off. On Android 14 and later it can also be taken away from apps that are not calling apps when they are installed from a store. Without it the call shows as a notification on top of the screen (a "heads-up"), or on the lock screen as a normal notification, and does not open by itself.
+
+On a phone that is unlocked and in use, Android shows the heads-up notification and not the full call screen. This is the system's behaviour for every calling app.
+
+**In production.** Explain in the app why notifications are needed before the system dialog appears, show a notice with a link to the settings when they are switched off, and check `canUseFullScreenIntent()` with a link to the right settings page.
+
+### 25. Camera and microphone need the app on screen
+
+Android gives camera and microphone to a foreground service only while the app is on screen. For this reason "Answer" in the notification always opens the app. A call cannot be answered as an audio call from the notification while the phone shows another app, and it cannot be answered from a watch or a headset button.
+
+If Android refuses the camera and microphone types for the service all the same, the service goes on without them and asks again when the app returns to the screen. Until then, picture and sound from this phone may not be sent while the app is in the background. See [Lifecycle](LIFECYCLE.md#4-background-and-foreground).
+
+**In production.** Register the app as a calling app with Android's Telecom framework (`ConnectionService`). The system then treats a call of the app like a phone call, including answering from other devices.
+
+### 26. One simple chat notification
+
+- There is one message notification at most. It shows the newest message and the number of unread ones, not a list.
+- There is no reply field in the notification. A tap opens the app.
+- The notification shows the text of the message. On the lock screen, Android's own setting decides whether the text is visible.
+- It is removed when the app comes back on screen, whether or not the chat was opened.
+
+## Dependencies
+
+### 27. An open advisory below the icon library
+
+`npm audit` reports four packages with a finding of moderate severity. All four come from one package, `css-what`, which has three open advisories. The other three are listed only because they depend on it, one above the other: `css-select`, `react-native-svg` and `lucide-react-native`. No fixed version is published.
+
+**Why it does not affect the app.** `css-what` parses CSS selectors. `react-native-svg` uses it in one optional part: the components that read SVG text with a style sheet inside (`SvgCss` and its relatives). The advisories are about a parser that can be made to run out of stack, or to pass special characters through, when it is given a crafted selector. LocalCall draws its icons from components (`<Icon name="mic" />`) and never gives SVG text or CSS to the library, from the network or from anywhere else. The code in question is not called.
+
+**What to do.** Update `react-native-svg` when a version with a fixed `css-what` is published, and run `npm audit` again. If the app ever draws SVG that comes from outside, this must be looked at again first.
+
 ## Open points
 
 The app was run on two physical phones (a Samsung Galaxy S25 Ultra with Android 17 and a Samsung Galaxy M34 with Android 16, on one home Wi-Fi network). The full list of what was and was not tested is in [Testing](TESTING.md#4-not-verified). The points below are the ones where the result is uncertain.
+
+The rows of chat, reactions, the session service, notifications, ringing and the lock screen in [Testing](TESTING.md#3-further-scenarios) are marked `pending` until they have been run on the two phones.
 
 | Point | What is uncertain | Fallback |
 |---|---|---|
@@ -163,4 +237,6 @@ The app was run on two physical phones (a Samsung Galaxy S25 Ultra with Android 
 | Sound by ear | On two phones both sides were in call audio mode with the microphone open, and in the browser test the app's audio reached the peer. The runs were driven through `adb` and nobody listened, so two-way sound and the effect of Mute are not confirmed by ear. | None. To be checked by a person in the first call. |
 | Echo with both phones in one room | The loudspeaker of one phone can reach the microphone of the other. The hardware echo canceller is on, but the result was not heard. | Headsets, or more distance between the phones. |
 | Audio interruptions and headsets | The code path exists (limitation 12) but was not run with a real phone call, alarm or headset. | Documented as a limitation if a case fails. |
+| Foreground service types on new Android versions | The session service declares `connectedDevice` for a room and adds `camera` and `microphone` for a call. The rules for these types became stricter with Android 14 and may differ again on Android 16 and 17. The code falls back to `connectedDevice` when the call types are refused and logs a warning. | The call goes on for as long as the app is on screen. |
+| A long wait in the background | The app holds no wake lock and no Wi-Fi lock (limitation 7). | Keep the Host screen open, or wake the phone before calling. |
 | "End call" in one emulator run | In one run with a development build, a tap on "End call" during a call with real media did not register while the developer banner "Fast Refresh disconnected" was shown. The cause was not determined. On two phones with the release build, which has no developer banner, "End call" worked in every run. | None needed for the release build. |
