@@ -108,6 +108,14 @@ class ConnectionManager(
         }
     }
 
+    /** Ends whatever is running, in either role. Used when the app itself is going away. */
+    fun shutdown() {
+        callThread.checkOnThread()
+        if (snapshot.role != ConnectionRole.NONE) {
+            reset()
+        }
+    }
+
     /** A new session may start from rest, or from a failure (the user tries again). */
     private fun requireFreeFor(wanted: ConnectionRole) {
         val current = snapshot

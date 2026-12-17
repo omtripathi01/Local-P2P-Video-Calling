@@ -21,6 +21,7 @@ import com.localcall.core.webrtc.MediaDependencies
 import com.localcall.core.webrtc.VideoRouter
 import com.localcall.core.webrtc.WebRtcEngine
 import com.localcall.core.webrtc.WebRtcMediaSessionFactory
+import com.localcall.service.CallServiceController
 
 /**
  * The composition root of the native side.
@@ -79,6 +80,10 @@ class AppContainer(context: Context) {
     )
 
     init {
+        // Runs the call service while a call has the camera or the microphone open.
+        // It registers itself as a listener of the call, which keeps it alive.
+        CallServiceController(appContext, callThread, callManager, loggerFactory.create(LogArea.SERVICE))
+
         // Tells the call when the app leaves the screen and when it returns.
         AppVisibilityMonitor { visible ->
             callThread.post { callManager.onAppVisibilityChanged(visible) }
