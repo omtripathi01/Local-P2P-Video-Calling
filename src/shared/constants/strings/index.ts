@@ -1,5 +1,6 @@
 import { APP_STRINGS } from '@/shared/constants/strings/app';
 import { CALL_STRINGS } from '@/shared/constants/strings/call';
+import { CHAT_STRINGS } from '@/shared/constants/strings/chat';
 import { CLIENT_CONNECT_STRINGS } from '@/shared/constants/strings/clientConnect';
 import { COMMON_STRINGS } from '@/shared/constants/strings/common';
 import { CONNECTION_STATUS_STRINGS } from '@/shared/constants/strings/connectionStatus';
@@ -22,4 +23,5 @@ export const STRINGS = {
   permissions: PERMISSIONS_STRINGS,
   common: COMMON_STRINGS,
   errorBoundary: ERROR_BOUNDARY_STRINGS,
+  chat: CHAT_STRINGS,
 } as const;

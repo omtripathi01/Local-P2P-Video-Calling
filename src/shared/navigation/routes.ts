@@ -9,6 +9,7 @@ export const ROUTES = {
   HOST_LOBBY: 'HostLobby',
   CLIENT_CONNECT: 'ClientConnect',
   CALL: 'Call',
+  CHAT: 'Chat',
 } as const;
 
 export type RouteName = (typeof ROUTES)[keyof typeof ROUTES];

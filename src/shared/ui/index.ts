@@ -45,3 +45,4 @@ export type { TextFieldProps } from '@/shared/ui/TextField';
 export { ToastHost } from '@/shared/ui/toast/ToastHost';
 export { hideToast, showToast } from '@/shared/ui/toast/toast.store';
 export type { Toast, ToastTone } from '@/shared/ui/toast/toast.store';
+export { useKeyboardHeight } from '@/shared/ui/useKeyboardHeight';
