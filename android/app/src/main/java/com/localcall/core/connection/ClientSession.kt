@@ -17,6 +17,9 @@ interface ClientSessionEvents {
 
     /** The session is over. It has already released its resources. */
     fun onFailed(code: ErrorCode)
+
+    /** A call message from the Host. */
+    fun onCallMessage(message: SignalingMessage.CallMessage)
 }
 
 /**
@@ -38,6 +41,15 @@ internal class ClientSession(
 
     fun start() {
         client.connect()
+    }
+
+    /** Sends [message] to the Host. Returns false while this phone is not in the room. */
+    fun send(message: SignalingMessage): Boolean {
+        if (!joined || finished) {
+            return false
+        }
+        client.send(context.codec.encode(message))
+        return true
     }
 
     /** Leaves on purpose. No event is reported: the caller already knows. */
@@ -92,6 +104,13 @@ internal class ClientSession(
             }
             is SignalingMessage.JoinReject -> fail(message.reason.toErrorCode())
             SignalingMessage.Leave -> fail(ErrorCode.HOST_CLOSED)
+            is SignalingMessage.CallMessage -> {
+                if (joined) {
+                    events.onCallMessage(message)
+                } else {
+                    logger.warn("Ignored a call message that arrived before the join was confirmed")
+                }
+            }
             is SignalingMessage.Join -> logger.warn("Ignored a message that only a Client may send")
         }
     }

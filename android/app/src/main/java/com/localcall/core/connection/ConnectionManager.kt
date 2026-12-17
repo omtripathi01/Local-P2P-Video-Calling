@@ -7,6 +7,7 @@ import com.localcall.core.common.ErrorCode
 import com.localcall.core.common.LogArea
 import com.localcall.core.common.LoggerFactory
 import com.localcall.core.signaling.SignalingCodec
+import com.localcall.core.signaling.SignalingMessage
 import java.util.UUID
 
 /**
@@ -16,6 +17,9 @@ import java.util.UUID
  * and throw [AppError] when they are refused. Everything that happens later is
  * published as a new [ConnectionSnapshot].
  *
+ * To the call layer it is a [PeerChannel]: a way to exchange call messages with the
+ * other phone, whichever role this phone has.
+ *
  * Every method must be called on the call thread.
  */
 class ConnectionManager(
@@ -24,20 +28,30 @@ class ConnectionManager(
     private val addressResolver: LocalAddressResolver,
     private val roomIdPolicy: RoomIdPolicy,
     loggerFactory: LoggerFactory,
-) {
+) : PeerChannel {
 
     private val logger = loggerFactory.create(LogArea.CONNECTION)
     private val sessionContext = SessionContext(callThread, codec, logger)
     private val store = ConnectionStateStore(logger)
     private var hostSession: HostSession? = null
     private var clientSession: ClientSession? = null
+    private var callMessageHandler: CallMessageHandler? = null
 
-    val snapshot: ConnectionSnapshot
+    override val snapshot: ConnectionSnapshot
         get() = store.snapshot
 
-    fun addListener(listener: ConnectionListener) = store.addListener(listener)
+    override fun addListener(listener: ConnectionListener) = store.addListener(listener)
 
-    fun removeListener(listener: ConnectionListener) = store.removeListener(listener)
+    override fun removeListener(listener: ConnectionListener) = store.removeListener(listener)
+
+    override fun send(message: SignalingMessage.CallMessage): Boolean {
+        callThread.checkOnThread()
+        return hostSession?.send(message) ?: clientSession?.send(message) ?: false
+    }
+
+    override fun setCallMessageHandler(handler: CallMessageHandler?) {
+        callMessageHandler = handler
+    }
 
     fun startHost() {
         callThread.checkOnThread()
@@ -143,6 +157,10 @@ class ConnectionManager(
         override fun onClientLeft() {
             store.update { it.copy(status = ConnectionStatus.LISTENING, peerConnected = false) }
         }
+
+        override fun onCallMessage(message: SignalingMessage.CallMessage) {
+            callMessageHandler?.invoke(message)
+        }
     }
 
     private val clientEvents = object : ClientSessionEvents {
@@ -152,6 +170,10 @@ class ConnectionManager(
 
         override fun onFailed(code: ErrorCode) {
             fail(code)
+        }
+
+        override fun onCallMessage(message: SignalingMessage.CallMessage) {
+            callMessageHandler?.invoke(message)
         }
     }
 }

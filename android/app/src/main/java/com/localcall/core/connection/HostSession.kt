@@ -17,6 +17,9 @@ interface HostSessionEvents {
     fun onClientJoined()
 
     fun onClientLeft()
+
+    /** A call message from the Client that is in the room. */
+    fun onCallMessage(message: SignalingMessage.CallMessage)
 }
 
 /**
@@ -42,6 +45,13 @@ internal class HostSession(
 
     fun start() {
         server.start()
+    }
+
+    /** Sends [message] to the Client in the room. Returns false when the room is empty. */
+    fun send(message: SignalingMessage): Boolean {
+        val peer = member?.peer ?: return false
+        peer.send(context.codec.encode(message))
+        return true
     }
 
     override fun release() {
@@ -91,6 +101,14 @@ internal class HostSession(
             SignalingMessage.Leave -> {
                 handleGone(client)
                 client.close()
+            }
+            is SignalingMessage.CallMessage -> {
+                // Only the phone that is in the room may take part in a call.
+                if (member?.peer === client) {
+                    events.onCallMessage(message)
+                } else {
+                    logger.warn("Ignored a call message from a socket that is not in the room")
+                }
             }
             is SignalingMessage.JoinAck,
             is SignalingMessage.JoinReject,

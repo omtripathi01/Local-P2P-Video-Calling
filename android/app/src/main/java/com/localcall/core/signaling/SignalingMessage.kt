@@ -19,12 +19,66 @@ sealed interface SignalingMessage {
 
     /** Either side: leaves on purpose. A lost link sends nothing. */
     data object Leave : SignalingMessage
+
+    /**
+     * Messages that belong to one call. The connection layer does not read them: it
+     * passes them to the call layer.
+     *
+     * [callId] lets the receiver drop a message from a call that is already over.
+     */
+    sealed interface CallMessage : SignalingMessage {
+        val callId: String
+    }
+
+    /**
+     * The call messages that set up the media path. The call layer hands them to the
+     * media negotiation without reading them.
+     */
+    sealed interface NegotiationMessage : CallMessage
+
+    /** Client to Host: rings. */
+    data class CallRequest(override val callId: String) : CallMessage
+
+    /** Host to Client: the call is answered. The Client now sends the offer. */
+    data class CallAccept(override val callId: String) : CallMessage
+
+    /** Host to Client: the call is not taken. */
+    data class CallReject(override val callId: String, val reason: CallRejectReason) : CallMessage
+
+    /** Client to Host: the Client's media description (SDP). */
+    data class Offer(override val callId: String, val sdp: String) : NegotiationMessage
+
+    /** Host to Client: the Host's media description (SDP). */
+    data class Answer(override val callId: String, val sdp: String) : NegotiationMessage
+
+    /** Either side: one network address at which the sender can receive media. */
+    data class IceCandidate(
+        override val callId: String,
+        val sdpMid: String?,
+        val sdpMLineIndex: Int,
+        val candidate: String,
+    ) : NegotiationMessage
+
+    /** Either side: the sender turned its microphone or camera on or off. */
+    data class MediaState(
+        override val callId: String,
+        val microphoneEnabled: Boolean,
+        val cameraEnabled: Boolean,
+    ) : CallMessage
+
+    /** Either side: hangs up, or gives up while the call rings. */
+    data class CallEnd(override val callId: String) : CallMessage
 }
 
 enum class JoinRejectReason {
     ROOM_NOT_FOUND,
     ROOM_FULL,
     VERSION_MISMATCH,
+}
+
+enum class CallRejectReason {
+    DECLINED,
+    BUSY,
 }
 
 /** What the codec made of one received text frame. */
