@@ -86,7 +86,7 @@ The two-phone runs used a Samsung Galaxy S25 Ultra (Android 17) and a Samsung Ga
 These points have **not** been verified:
 
 - **Sound by ear.** Both phones were in call audio mode with the microphone open, and in the browser test the app's audio reached the peer. Nobody listened to a call, so two-way sound, the effect of Mute, and echo with both phones in one room are open.
-- **The last two changes on two phones.** The split of the call manager (`refactor(call): move loss handling out of the call manager`) and the screen staying on during a call were built and installed after the runs above. A call on two phones has not been repeated since.
+- **The last two changes on two phones.** The split of the call manager (`refactor(call): move loss handling out of the call manager`) and the screen staying on during a call were built after the runs above. That build was checked with one phone (the Galaxy M34) and the browser peer on the same Wi-Fi: the call was `ACTIVE` 1 s after the answer, the browser decoded the phone's camera at 1280x720, Android held its screen wake lock for the app's window during the call, and after the phone's Wi-Fi was off for 7 s the phone rejoined, negotiated a new media path and the call was connected again in the same second. A call between the two phones has not been repeated with that build.
 - **Discovery on more networks.** On the test Wi-Fi the host list worked in three runs and stayed empty in three. Manual entry worked every time.
 - **Client connection failures on phones** (wrong address, wrong room code, room full). They passed with the scripted peer.
 - **Opening Settings from the blocked-permission message**, and granting there.
