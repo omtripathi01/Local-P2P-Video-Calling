@@ -58,6 +58,31 @@ export interface CallSnapshotWire {
   remoteCameraEnabled: boolean;
 }
 
+/** One Host that was found on the local network. */
+export interface DiscoveredHostWire {
+  /** The name the Host advertises. Unique on the network, so it serves as the list key. */
+  name: string;
+  roomId: string;
+  address: string;
+  port: number;
+}
+
+/**
+ * What the search for Hosts on the local network has found so far.
+ *
+ * The Host side needs no command: Kotlin advertises the room by itself while this
+ * phone hosts, and stops when hosting stops.
+ */
+export interface DiscoverySnapshotWire {
+  /** Grows by one with every change. A lower number is an older state. */
+  revision: number;
+  /** True while this phone is searching. */
+  searching: boolean;
+  hosts: DiscoveredHostWire[];
+  /** Set when the search could not start or stopped with an error. */
+  errorCode: string | null;
+}
+
 export interface Spec extends TurboModule {
   /** The current state. Called once at start-up, after the event subscription is in place. */
   getConnectionSnapshot(): Promise<ConnectionSnapshotWire>;
@@ -91,10 +116,19 @@ export interface Spec extends TurboModule {
   /** Changes between front and back camera. The result arrives as `frontCamera`. */
   switchCamera(): Promise<void>;
 
+  /** The current result of the search. Called once at start-up, like the other snapshots. */
+  getDiscoverySnapshot(): Promise<DiscoverySnapshotWire>;
+  /** Starts the search for Hosts on the local network. Safe to call while it runs. */
+  startDiscovery(): Promise<void>;
+  /** Stops the search and empties the list. Safe to call when no search runs. */
+  stopDiscovery(): Promise<void>;
+
   /** Emitted after every change of the connection state. */
   readonly onConnectionSnapshot: CodegenTypes.EventEmitter<ConnectionSnapshotWire>;
   /** Emitted after every change of the call state. */
   readonly onCallSnapshot: CodegenTypes.EventEmitter<CallSnapshotWire>;
+  /** Emitted after every change of the search result. */
+  readonly onDiscoverySnapshot: CodegenTypes.EventEmitter<DiscoverySnapshotWire>;
 }
 
 export default TurboModuleRegistry.getEnforcing<Spec>('P2PCall');

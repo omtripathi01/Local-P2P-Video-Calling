@@ -8,6 +8,7 @@ import com.localcall.core.common.AppError
 import com.localcall.core.common.ErrorCode
 import com.localcall.core.common.LogArea
 import com.localcall.core.connection.ConnectionListener
+import com.localcall.core.discovery.DiscoveryListener
 import com.localcall.di.AppContainer
 
 /**
@@ -27,6 +28,7 @@ class P2PCallModule(
     private val callThread = container.callThread
     private val connection = container.connectionManager
     private val call = container.callManager
+    private val discovery = container.discoveryManager
     private val targetParser = container.hostTargetParser
     private val logger = container.loggerFactory.create(LogArea.BRIDGE)
 
@@ -38,10 +40,15 @@ class P2PCallModule(
         emitOnCallSnapshot(snapshot.toWritableMap())
     }
 
+    private val discoveryListener: DiscoveryListener = { snapshot ->
+        emitOnDiscoverySnapshot(snapshot.toWritableMap())
+    }
+
     init {
         callThread.post {
             connection.addListener(connectionListener)
             call.addListener(callListener)
+            discovery.addListener(discoveryListener)
         }
     }
 
@@ -50,6 +57,9 @@ class P2PCallModule(
         callThread.post {
             connection.removeListener(connectionListener)
             call.removeListener(callListener)
+            discovery.removeListener(discoveryListener)
+            // A search belongs to a screen. Without JavaScript there is no screen to show it.
+            discovery.stopBrowsing()
         }
         super.invalidate()
     }
@@ -78,6 +88,14 @@ class P2PCallModule(
     override fun rejectCall(promise: Promise) = runCommand(promise) { call.rejectCall() }
 
     override fun endCall(promise: Promise) = runCommand(promise) { call.endCall() }
+
+    override fun getDiscoverySnapshot(promise: Promise) {
+        callThread.post { promise.resolve(discovery.snapshot.toWritableMap()) }
+    }
+
+    override fun startDiscovery(promise: Promise) = runCommand(promise) { discovery.startBrowsing() }
+
+    override fun stopDiscovery(promise: Promise) = runCommand(promise) { discovery.stopBrowsing() }
 
     override fun toggleMicrophone(promise: Promise) = runCommand(promise) { call.toggleMicrophone() }
 

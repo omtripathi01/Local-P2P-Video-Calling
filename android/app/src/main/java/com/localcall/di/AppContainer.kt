@@ -15,6 +15,7 @@ import com.localcall.core.connection.HostTargetParser
 import com.localcall.core.connection.LocalAddressResolver
 import com.localcall.core.connection.LocalNetworkBinder
 import com.localcall.core.connection.RoomIdPolicy
+import com.localcall.core.discovery.DiscoveryManager
 import com.localcall.core.lifecycle.AppVisibilityMonitor
 import com.localcall.core.signaling.SignalingCodec
 import com.localcall.core.webrtc.MediaDependencies
@@ -51,6 +52,9 @@ class AppContainer(context: Context) {
         networkBinder = LocalNetworkBinder(appContext, loggerFactory.create(LogArea.CONNECTION)),
         loggerFactory = loggerFactory,
     )
+
+    /** Advertises the room while this phone hosts, and searches for rooms when asked. */
+    val discoveryManager: DiscoveryManager = DiscoveryManager(appContext, callThread, connectionManager, loggerFactory)
 
     /** Joins video tracks to the views that draw them. Shared by the call and the views. */
     val videoRouter: VideoRouter = VideoRouter(callThread, loggerFactory.create(LogArea.WEBRTC))
