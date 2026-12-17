@@ -1,0 +1,157 @@
+package com.localcall.core.connection
+
+import com.localcall.core.common.AppError
+import com.localcall.core.common.CallThread
+import com.localcall.core.common.Config
+import com.localcall.core.common.ErrorCode
+import com.localcall.core.common.LogArea
+import com.localcall.core.common.LoggerFactory
+import com.localcall.core.signaling.SignalingCodec
+import java.util.UUID
+
+/**
+ * Owns the link between the two phones: hosting a room, or joining one.
+ *
+ * It is the single writer of the connection state. Commands come in as method calls
+ * and throw [AppError] when they are refused. Everything that happens later is
+ * published as a new [ConnectionSnapshot].
+ *
+ * Every method must be called on the call thread.
+ */
+class ConnectionManager(
+    private val callThread: CallThread,
+    codec: SignalingCodec,
+    private val addressResolver: LocalAddressResolver,
+    private val roomIdPolicy: RoomIdPolicy,
+    loggerFactory: LoggerFactory,
+) {
+
+    private val logger = loggerFactory.create(LogArea.CONNECTION)
+    private val sessionContext = SessionContext(callThread, codec, logger)
+    private val store = ConnectionStateStore(logger)
+    private var hostSession: HostSession? = null
+    private var clientSession: ClientSession? = null
+
+    val snapshot: ConnectionSnapshot
+        get() = store.snapshot
+
+    fun addListener(listener: ConnectionListener) = store.addListener(listener)
+
+    fun removeListener(listener: ConnectionListener) = store.removeListener(listener)
+
+    fun startHost() {
+        callThread.checkOnThread()
+        requireFreeFor(ConnectionRole.HOST)
+        val address = addressResolver.resolve()
+            ?: throw AppError(ErrorCode.NO_NETWORK, "This phone has no local network address")
+        val roomId = roomIdPolicy.generate()
+        val port = Config.DEFAULT_SIGNALING_PORT
+        store.update {
+            ConnectionSnapshot.INITIAL.copy(
+                role = ConnectionRole.HOST,
+                status = ConnectionStatus.STARTING,
+                roomId = roomId,
+                hostAddress = address,
+                port = port,
+            )
+        }
+        hostSession = HostSession(roomId, port, sessionContext, hostEvents).also { it.start() }
+    }
+
+    /** Safe to call when nothing is running. */
+    fun stopHost() {
+        callThread.checkOnThread()
+        when (snapshot.role) {
+            ConnectionRole.NONE -> Unit
+            ConnectionRole.HOST -> reset()
+            ConnectionRole.CLIENT -> throw AppError(ErrorCode.INVALID_STATE, "This phone is not hosting")
+        }
+    }
+
+    fun connect(target: HostTarget) {
+        callThread.checkOnThread()
+        requireFreeFor(ConnectionRole.CLIENT)
+        store.update {
+            ConnectionSnapshot.INITIAL.copy(
+                role = ConnectionRole.CLIENT,
+                status = ConnectionStatus.CONNECTING,
+                roomId = target.roomId,
+                hostAddress = target.ip,
+                port = target.port,
+            )
+        }
+        // One ID for the whole connection, so the Host can recognise us after a reconnection.
+        val peerId = UUID.randomUUID().toString()
+        clientSession = ClientSession(target, peerId, sessionContext, clientEvents).also { it.start() }
+    }
+
+    /** Safe to call when nothing is running. */
+    fun disconnect() {
+        callThread.checkOnThread()
+        when (snapshot.role) {
+            ConnectionRole.NONE -> Unit
+            ConnectionRole.CLIENT -> reset()
+            ConnectionRole.HOST -> throw AppError(ErrorCode.INVALID_STATE, "This phone is hosting")
+        }
+    }
+
+    /** A new session may start from rest, or from a failure (the user tries again). */
+    private fun requireFreeFor(wanted: ConnectionRole) {
+        val current = snapshot
+        if (current.status == ConnectionStatus.FAILED) {
+            releaseSessions()
+            return
+        }
+        when (current.role) {
+            ConnectionRole.NONE -> Unit
+            wanted -> throw AppError(ErrorCode.ALREADY_RUNNING, "Already active as ${current.role}")
+            else -> throw AppError(ErrorCode.INVALID_STATE, "Busy as ${current.role}")
+        }
+    }
+
+    private fun reset() {
+        releaseSessions()
+        store.update { ConnectionSnapshot.INITIAL }
+    }
+
+    private fun releaseSessions() {
+        hostSession?.release()
+        hostSession = null
+        clientSession?.release()
+        clientSession = null
+    }
+
+    private fun fail(code: ErrorCode) {
+        releaseSessions()
+        store.update { it.copy(status = ConnectionStatus.FAILED, peerConnected = false, error = code) }
+    }
+
+    private val hostEvents = object : HostSessionEvents {
+        override fun onListening() {
+            store.update { it.copy(status = ConnectionStatus.LISTENING) }
+        }
+
+        override fun onServerFailed(error: Exception) {
+            logger.error("Signaling server failed", error)
+            fail(ErrorCode.SERVER_START_FAILED)
+        }
+
+        override fun onClientJoined() {
+            store.update { it.copy(status = ConnectionStatus.CONNECTED, peerConnected = true) }
+        }
+
+        override fun onClientLeft() {
+            store.update { it.copy(status = ConnectionStatus.LISTENING, peerConnected = false) }
+        }
+    }
+
+    private val clientEvents = object : ClientSessionEvents {
+        override fun onJoined() {
+            store.update { it.copy(status = ConnectionStatus.CONNECTED, peerConnected = true) }
+        }
+
+        override fun onFailed(code: ErrorCode) {
+            fail(code)
+        }
+    }
+}
