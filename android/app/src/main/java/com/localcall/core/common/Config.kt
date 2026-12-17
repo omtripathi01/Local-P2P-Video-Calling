@@ -53,4 +53,8 @@ object Config {
 
     /** Service type the Host advertises on the local network. */
     const val NSD_SERVICE_TYPE = "_localcall._tcp."
+
+    /** A found service is asked for its address this many times before it is left out. */
+    const val NSD_RESOLVE_ATTEMPTS = 3
+    const val NSD_RESOLVE_RETRY_DELAY_MS = 500L
 }
