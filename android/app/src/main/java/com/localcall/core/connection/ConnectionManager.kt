@@ -60,7 +60,11 @@ class ConnectionManager(
             ?: throw AppError(ErrorCode.NO_NETWORK, "This phone has no local network address")
         val roomId = roomIdPolicy.generate()
         val port = Config.DEFAULT_SIGNALING_PORT
-        networkBinder.bindToNetworkOf(address)
+        // The server socket must be created while the process is bound to no network.
+        // A socket created under a binding answers only through that network object,
+        // and Android makes a new object each time Wi-Fi returns: the room would then
+        // stay unreachable after a Wi-Fi drop. The binding follows when a Client joins.
+        networkBinder.unbind()
         store.update {
             ConnectionSnapshot.INITIAL.copy(
                 role = ConnectionRole.HOST,
@@ -159,7 +163,8 @@ class ConnectionManager(
         }
 
         override fun onClientJoined() {
-            // Bound again: after Wi-Fi returned, Android has a new network object.
+            // Bound on every join: media sockets are opened after this point, and after
+            // Wi-Fi returned Android has a new network object.
             snapshot.hostAddress?.let { networkBinder.bindToNetworkOf(it) }
             store.update { it.copy(status = ConnectionStatus.CONNECTED, peerConnected = true) }
         }
