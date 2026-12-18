@@ -8,7 +8,7 @@ LocalCall is an Android app for one-to-one video calls between two phones on the
 - The two phones can also **chat** while they are in the room, and send **emoji reactions** during a call. Both use the same local link.
 - There is **no cloud backend, no external signaling server, no STUN server and no TURN server**. Nothing but the two phones is needed.
 
-**APK and screen recording:** see the latest release on the [Releases page](https://github.com/omtripathi01/local-p2p-video-call/releases) of this repository. The recording shows one complete run on two phones, both screens side by side.
+**APK and screen recording:** see the latest release on the [Releases page](https://github.com/omtripathi01/Local-P2P-Video-Calling/releases) of this repository. The recording shows one complete run on two phones, both screens side by side.
 
 ## Screenshots
 
@@ -34,8 +34,8 @@ An incoming call while another app is on screen:
 | Architecture diagram | [Architecture](docs/ARCHITECTURE.md#2-the-four-layers), and the short one under [How it works](#how-it-works) |
 | Signaling flow diagram | [Signaling](docs/SIGNALING.md#6-the-full-flow) |
 | Dependency list | [Dependencies](#dependencies) |
-| APK | [Releases page](https://github.com/omtripathi01/local-p2p-video-call/releases) |
-| Screen recording of a call on two devices | [Releases page](https://github.com/omtripathi01/local-p2p-video-call/releases) |
+| APK | [Releases page](https://github.com/omtripathi01/Local-P2P-Video-Calling/releases) |
+| Screen recording of a call on two devices | [Releases page](https://github.com/omtripathi01/Local-P2P-Video-Calling/releases) |
 | Connection handling | [Connection handling](docs/CONNECTION.md) |
 | Lifecycle handling | [Lifecycle](docs/LIFECYCLE.md) |
 | Known limitations | [Limitations](docs/LIMITATIONS.md) |
@@ -122,7 +122,7 @@ export JAVA_HOME=$(/usr/libexec/java_home -v 17)
 ## Setup
 
 ```sh
-git clone https://github.com/omtripathi01/local-p2p-video-call.git
+git clone https://github.com/omtripathi01/Local-P2P-Video-Calling.git
 cd local-p2p-video-call
 npm install
 ```
@@ -188,7 +188,7 @@ Notes:
 
 - The release build is signed with the debug key of the React Native template, so it builds without a private keystore. It is meant for testing, not for a store. See [Limitations](docs/LIMITATIONS.md#16-the-release-apk-is-signed-with-the-debug-key).
 - If a debug build of the app is already installed, `install -r` replaces it. Both use the same key and the same application ID, `com.localcall`.
-- This command packs the native libraries for `armeabi-v7a`, `arm64-v8a`, `x86` and `x86_64`, so the APK also runs on emulators. The APK on the [Releases page](https://github.com/omtripathi01/local-p2p-video-call/releases) is for phones only and is smaller. It was built with:
+- This command packs the native libraries for `armeabi-v7a`, `arm64-v8a`, `x86` and `x86_64`, so the APK also runs on emulators. The APK on the [Releases page](https://github.com/omtripathi01/Local-P2P-Video-Calling/releases) is for phones only and is smaller. It was built with:
 
   ```sh
   ./gradlew assembleRelease -PreactNativeArchitectures=armeabi-v7a,arm64-v8a
