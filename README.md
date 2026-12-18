@@ -8,10 +8,67 @@ LocalCall is an Android app for one-to-one video calls between two phones on the
 - The two phones can also **chat** while they are in the room, and send **emoji reactions** during a call. Both use the same local link.
 - There is **no cloud backend, no external signaling server, no STUN server and no TURN server**. Nothing but the two phones is needed.
 
-**APK and screen recording:** see the latest release on the [Releases page](https://github.com/omtripathi01/local-p2p-video-call/releases) of this repository.
+**APK and screen recording:** see the latest release on the [Releases page](https://github.com/omtripathi01/local-p2p-video-call/releases) of this repository. The recording shows one complete run on two phones, both screens side by side.
+
+## Screenshots
+
+| Home | Host waiting | Join | Chat | Incoming call |
+|---|---|---|---|---|
+| ![Home screen](docs/screenshots/01-home.png) | ![Host screen with the room code](docs/screenshots/02-host-waiting.png) | ![Join screen with a found Host](docs/screenshots/03-join.png) | ![Chat in the room](docs/screenshots/04-chat.png) | ![Incoming call screen](docs/screenshots/05-incoming-call.png) |
+
+| In a call | Reactions | Chat during a call | Reconnecting |
+|---|---|---|---|
+| ![Call with the other phone muted](docs/screenshots/06-in-call.png) | ![Emoji reactions over the video](docs/screenshots/07-reactions.png) | ![Chat sheet during a call](docs/screenshots/08-chat-in-call.png) | ![Reconnecting after a network loss](docs/screenshots/09-reconnecting.png) |
+
+An incoming call while another app is on screen:
+
+![Incoming call notification with Decline and Answer](docs/screenshots/10-call-notification.png)
+
+## What the assignment asks for, and where it is
+
+| Deliverable | Where |
+|---|---|
+| React Native source code (TypeScript) | [`src/`](src) |
+| Native Android code (Kotlin) | [`android/app/src/main/java/com/localcall/`](android/app/src/main/java/com/localcall) |
+| README with setup and run steps | this file |
+| Architecture diagram | [Architecture](docs/ARCHITECTURE.md#2-the-four-layers), and the short one under [How it works](#how-it-works) |
+| Signaling flow diagram | [Signaling](docs/SIGNALING.md#6-the-full-flow) |
+| Dependency list | [Dependencies](#dependencies) |
+| APK | [Releases page](https://github.com/omtripathi01/local-p2p-video-call/releases) |
+| Screen recording of a call on two devices | [Releases page](https://github.com/omtripathi01/local-p2p-video-call/releases) |
+| Connection handling | [Connection handling](docs/CONNECTION.md) |
+| Lifecycle handling | [Lifecycle](docs/LIFECYCLE.md) |
+| Known limitations | [Limitations](docs/LIMITATIONS.md) |
+| The scenarios of section 8, with results | [Testing](docs/TESTING.md#2-assignment-scenarios) |
+
+Rules of the assignment that the code keeps: no cloud backend, no Firebase, no Supabase, no external Node or Python server, no hosted signaling, no third-party calling service, no STUN and no TURN. The signaling server runs inside the Host app, and WebRTC gets an empty list of ICE servers.
+
+## Stack and main decisions
+
+Each line is a decision with its reason. The alternatives that were weighed are in [Decisions](docs/DECISIONS.md).
+
+| Decision | Reason |
+|---|---|
+| React Native 0.88 with the New Architecture, TypeScript in strict mode | The assignment asks for React Native. The New Architecture gives a typed bridge (Turbo Native Module, Fabric component) that is generated from one TypeScript spec. |
+| The call lives in a Kotlin core, not in JavaScript | A call must survive a screen change, the background and a JavaScript reload, and it needs a foreground service, audio focus and the camera. All of that is native. JavaScript only draws the state. |
+| Commands go down, full state snapshots come up | The screen never has to guess: it draws the last snapshot. Each snapshot has a revision number, so a late one is dropped. |
+| One "call thread" for all native state | Signaling, timers and WebRTC callbacks arrive on different threads. Moving every change to one thread removes locks and races. |
+| WebSocket server inside the Host app (`Java-WebSocket`) | The assignment forbids an external server. A WebSocket gives ordered, reliable messages with little code. |
+| WebRTC from the `io.github.webrtc-sdk` package, with no ICE servers | It is a maintained build of the official WebRTC source. On one network the phones reach each other with their local addresses, so STUN and TURN are not needed. |
+| Android NSD for discovery, manual entry as the fallback | NSD is part of Android and needs no library. Some networks block it, so address, port and room code can always be typed. |
+| Explicit state machines for connection and call | Every state and every allowed change is written down in one table. An event that does not fit the state is refused and logged. |
+| Zustand for mirrored state, TanStack Query for commands | Zustand holds what Kotlin pushes. TanStack Query holds the pending and error state of a command that returns a promise. Neither holds business logic. |
+| Manual dependency injection (`AppContainer`), no Hilt or Dagger | About twenty objects are built once per process. A plain class shows the whole wiring on one page. |
+| One foreground service for room, ringing and call | Android stops a background app's network and camera without one. One service with three modes avoids two services that must agree. |
+| Chat and reactions as more message types on the same WebSocket | No second connection to open, secure and repair. A message is confirmed by the other phone and sent again after a short drop. |
+| Feature folders, imports only through the `@/` alias, hooks hold the logic | A feature can be read and changed alone. A screen component contains no logic, so it can be redrawn without touching behaviour. |
+| Lint and compiler rules as hard limits | ESLint with zero warnings, strict TypeScript, Kotlin warnings as errors, a pre-commit hook. The rules are listed in [Conventions](docs/CONVENTIONS.md). |
 
 ## Contents
 
+- [Screenshots](#screenshots)
+- [What the assignment asks for, and where it is](#what-the-assignment-asks-for-and-where-it-is)
+- [Stack and main decisions](#stack-and-main-decisions)
 - [Features](#features)
 - [Requirements](#requirements)
 - [Setup](#setup)
@@ -158,6 +215,7 @@ Put both phones on the same Wi-Fi network, or connect one phone to the hotspot o
 2. Connect to the Host in one of two ways:
    - **Host list.** The app searches the network. A Host that is found appears under "Hosts on this network". Press **Join**.
    - **Manual entry.** Type the address, port and room code that the Host screen shows, and press **Connect**. Use this when the Host is not listed (see [Troubleshooting](#troubleshooting)).
+   - **Room code alone.** When the Host is listed, typing only its room code and pressing **Connect** joins it too. When it is not listed, the form says that the address is needed as well.
 3. When the status is "Connected", press **Start video call**. On the first call, allow camera and microphone.
 4. Wait for the Host to accept. If the Host declines, is busy or does not answer in 30 seconds, the app says so.
 
