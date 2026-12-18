@@ -125,26 +125,32 @@ export JAVA_HOME=$(/usr/libexec/java_home -v 17)
 
 ## Setup
 
-**To try the app without building it:** download [`LocalCall-v1.1.1.apk`](https://github.com/omtripathi01/Local-P2P-Video-Calling/releases/download/v1.1.1/LocalCall-v1.1.1.apk) on two Android phones, install it on both, connect both to the same Wi-Fi network, and follow [How to use the app](#how-to-use-the-app). Nothing else is needed.
+1. Install the tools listed under [Requirements](#requirements).
+2. Get the code and its packages:
 
-**To build it from the source:** install the tools listed under [Requirements](#requirements), then:
+   ```sh
+   git clone https://github.com/omtripathi01/Local-P2P-Video-Calling.git
+   cd Local-P2P-Video-Calling
+   npm install
+   ```
 
-```sh
-git clone https://github.com/omtripathi01/Local-P2P-Video-Calling.git
-cd Local-P2P-Video-Calling
-npm install
-```
+3. Connect two Android phones over USB with USB debugging on, and check that both are listed:
 
-Check the setup before the first build:
+   ```sh
+   adb devices
+   ```
 
-```sh
-npm run validate    # TypeScript, ESLint and Prettier must pass
-adb devices         # both phones must be listed as "device"
-```
+4. Build the release APK and install it on each phone:
 
-Then continue with a [debug build](#run-a-debug-build) for development, or a [release APK](#build-and-install-the-release-apk) for a real test on two phones.
+   ```sh
+   cd android
+   ./gradlew assembleRelease
+   adb -s <serial> install -r app/build/outputs/apk/release/app-release.apk
+   ```
 
-There is no iOS project and no extra native setup step. Gradle downloads the Android libraries on the first build.
+5. Connect both phones to the same Wi-Fi network and open LocalCall on both.
+
+To skip steps 1 to 4, install the ready APK from the [Releases page](https://github.com/omtripathi01/Local-P2P-Video-Calling/releases) on both phones.
 
 ## Run a debug build
 
