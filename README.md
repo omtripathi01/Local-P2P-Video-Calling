@@ -79,6 +79,7 @@ Each line is a decision with its reason. The alternatives that were weighed are 
 - [Build and install the release APK](#build-and-install-the-release-apk)
 - [How to use the app](#how-to-use-the-app)
 - [How it works](#how-it-works)
+- [Beyond one network: calls from anywhere](#beyond-one-network-calls-from-anywhere)
 - [Dependencies](#dependencies)
 - [Permissions](#permissions)
 - [Project structure](#project-structure)
@@ -277,6 +278,109 @@ flowchart LR
 - **Media is direct.** WebRTC is given no ICE servers, so the phones use only their own local addresses.
 
 The full diagrams are in the documents below: the [architecture diagram](docs/ARCHITECTURE.md#2-the-four-layers) and the [signaling flow diagram](docs/SIGNALING.md#6-the-full-flow).
+
+## Beyond one network: calls from anywhere
+
+This app works on one Wi-Fi network or hotspot, because the assignment forbids every server. This section describes what a version needs in which the two phones can be anywhere: on different Wi-Fi networks, or on mobile data in different countries.
+
+### Why it does not work today
+
+Three things in this app depend on the shared network. Each one needs a replacement.
+
+| What the app does today | Why it fails across the internet | What replaces it |
+|---|---|---|
+| The Host phone runs the signaling server. The Client connects to the Host's local address, such as `192.168.1.8`. | A local address is valid only inside one network. A phone behind a home router or a mobile carrier cannot be reached from outside. | A **signaling server** on the internet. Both phones connect outward to it, and it passes the messages between them. |
+| The Client finds the Host with Android NSD, or with a typed address and room code. | Discovery packets do not leave the local network. | **Accounts and a user directory.** A person is called by an identity (phone number, user name), not by an address. |
+| WebRTC gets no ICE servers and uses local addresses only. | Each phone knows only its private address. Routers (NAT) and firewalls stand between the phones. | **STUN** to learn the public address, and **TURN** to relay the media when no direct path exists. |
+| The Host must have the app open, with a foreground service that keeps the room alive. | Nobody keeps an app open all day to wait for a call. | **Push notifications** that wake the app when a call arrives. |
+
+### How it works
+
+```mermaid
+flowchart LR
+    A["Phone A<br/>caller"]
+    B["Phone B<br/>callee"]
+    SIG["Signaling server<br/>WebSocket over TLS<br/>accounts, presence, call routing"]
+    PUSH["Push service<br/>Firebase Cloud Messaging"]
+    STUN["STUN server"]
+    TURN["TURN server<br/>relay"]
+
+    A -- "1 sign in, call user B" --> SIG
+    SIG -- "2 B is not connected: wake it" --> PUSH
+    PUSH -- "3 high-priority push" --> B
+    B -- "4 connect, ring, accept" --> SIG
+    A <-- "5 offer, answer, ICE candidates" --> SIG
+    B <-- "5 offer, answer, ICE candidates" --> SIG
+    A -. "6 what is my public address?" .-> STUN
+    B -. "6 what is my public address?" .-> STUN
+    A <== "7a media, direct, when the routers allow it" ==> B
+    A <-- "7b media through the relay, when they do not" --> TURN
+    B <-- "7b media through the relay, when they do not" --> TURN
+```
+
+1. **Sign in.** Each phone has an account and keeps a connection to the signaling server while the app is open. It also registers its push token with the server.
+2. **Call.** Phone A sends "call user B" to the server. The server looks up B.
+3. **Wake.** When B has no open connection, the server sends a high-priority push message. Android starts the app for a few seconds, and the app shows the incoming call screen and rings, as this app already does from its service.
+4. **Ring and accept.** B connects to the server and answers. Accept, decline, busy, cancel and timeout are the same messages this app sends today, now routed by the server.
+5. **Negotiate.** Offer, answer and ICE candidates travel through the server. This is the same exchange as today.
+6. **Find a path.** Each phone asks a STUN server for its public address and offers it as a candidate, next to its local addresses and a relay address from the TURN server. ICE tests all pairs and takes the best one that works.
+7. **Media.** When the routers allow it, audio and video go directly between the phones, as today. When they do not (strict routers, many mobile and company networks), the media goes through the TURN relay. The call works in both cases; the relay only costs bandwidth on the server.
+
+The media stays encrypted from phone to phone in both cases. WebRTC encrypts it with keys that the two phones agree on (DTLS-SRTP), so a TURN relay forwards packets that it cannot read.
+
+### What is required
+
+**Servers and services**
+
+| Part | Purpose | Usual choice |
+|---|---|---|
+| Signaling server | Keeps one connection per phone, routes call messages, knows who is online, ends calls that time out | A WebSocket service behind TLS. Several instances with a shared store (for example Redis) once one instance is not enough. |
+| Accounts and authentication | Who a user is, and proof of it on every connection | Sign-in by phone number or e-mail, short-lived tokens |
+| Database | Users, devices, push tokens, call history, stored chat messages | PostgreSQL or a similar database |
+| Push service | Wakes the app for an incoming call or message | Firebase Cloud Messaging with high-priority data messages |
+| STUN server | Tells a phone its public address | `coturn`. Cheap: a few small packets per call. |
+| TURN server | Relays media when no direct path exists | `coturn` in several regions, with short-lived credentials from the signaling server. This is the main running cost: relayed calls use the server's bandwidth. |
+| Media server (only for group calls) | Receives each person's video once and forwards it to the others | An SFU such as mediasoup, Janus or LiveKit. Not needed for one-to-one calls. |
+| Monitoring | Call set-up time, share of relayed calls, failed calls, quality reports | Metrics and logs from the servers, and WebRTC statistics sent by the app |
+
+**Changes in the app**
+
+| Area | Change |
+|---|---|
+| Signaling transport | The Kotlin core already speaks to "the other side" through one interface (`PeerChannel`). The Host's server and NSD discovery are replaced by one client that connects to the signaling server over `wss://`. The call state machine and the message types stay. |
+| Identity | Sign-in screens, a token store, and a contact list in place of the room code |
+| ICE configuration | The empty ICE server list becomes the STUN and TURN addresses, with credentials that the app fetches before each call |
+| Incoming calls | A push message handler starts the session service and the ringing. Android's Telecom integration (a self-managed `ConnectionService`) makes the call behave like a phone call: it is shown on the lock screen, on a watch and in the car, and it handles a GSM call that arrives at the same time. |
+| Chat | Messages are stored on the server until the other phone confirms them, so a message reaches a phone that was offline. Today a message waits only while the room is open. |
+| Network changes | A phone that moves from Wi-Fi to mobile data gets a new address. The ICE restart that this app already does after a network loss covers this case. |
+| Quality | Bitrate and resolution follow the measured network (WebRTC does most of this). The app adds a "poor connection" notice and an audio-only fallback. |
+| Security | Certificate checks for the signaling connection, permission and privacy screens, blocking and reporting of users, and optionally end-to-end encrypted chat with keys held only on the phones |
+
+**What stays as it is**
+
+The largest part of this code does not change: the call state machine, WebRTC media handling, camera and audio control, the session service with its notifications and ringing, the reconnection logic, the React Native screens, and the rule that Kotlin owns the state and JavaScript draws it. The local mode can also remain as a second transport for places without internet.
+
+### Cases a real service must handle
+
+| Case | Handling |
+|---|---|
+| The callee is offline or has no network | The server keeps the call ringing for a limit, then reports "no answer". A missed-call push is sent, and it is shown when the phone is back. |
+| The callee has several devices | All devices ring. The first that accepts takes the call, and the server tells the others to stop. |
+| Both people call each other at the same moment | The server decides which call wins, and both phones join that one. |
+| The push message arrives late or not at all | The caller sees "ringing" only after the callee's phone confirmed the call. Battery settings of some phone makers delay pushes, so the app asks the user to exclude it from battery optimisation. |
+| The app is killed during a call | The server notices the lost connection and ends the call for the other phone after a short wait for a reconnect. |
+| No direct path (symmetric NAT, strict firewall) | TURN relay over UDP, then over TCP, then over TLS on port 443 for networks that allow only web traffic |
+| The signaling server restarts | Phones reconnect with their token and resume their call by its ID. The media path is not affected, because it does not pass through this server. |
+| Abuse | Rate limits for calls and messages, block lists, and TURN credentials that expire, so the relay cannot be used by others |
+
+### Rough order of work
+
+1. Signaling server with accounts and tokens. The app gets a second transport next to the local one. Calls work when both apps are open.
+2. STUN and TURN, with credentials from the server. Calls work across networks.
+3. Push messages and Telecom integration. Calls reach a phone whose app is closed.
+4. Stored chat messages, missed calls and call history.
+5. Several devices per user, monitoring, more TURN regions.
+6. Group calls with an SFU, if they are wanted.
 
 ## Dependencies
 
