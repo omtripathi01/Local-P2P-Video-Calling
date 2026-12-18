@@ -8,7 +8,10 @@ LocalCall is an Android app for one-to-one video calls between two phones on the
 - The two phones can also **chat** while they are in the room, and send **emoji reactions** during a call. Both use the same local link.
 - There is **no cloud backend, no external signaling server, no STUN server and no TURN server**. Nothing but the two phones is needed.
 
-**APK and screen recording:** see the latest release on the [Releases page](https://github.com/omtripathi01/Local-P2P-Video-Calling/releases) of this repository. The recording shows one complete run on two phones, both screens side by side.
+**Downloads** (release [1.1.1](https://github.com/omtripathi01/Local-P2P-Video-Calling/releases/tag/v1.1.1)):
+
+- APK: [`LocalCall-v1.1.1.apk`](https://github.com/omtripathi01/Local-P2P-Video-Calling/releases/download/v1.1.1/LocalCall-v1.1.1.apk)
+- Screen recording: [`LocalCall-v1.1.1-two-phone-demo.mp4`](https://github.com/omtripathi01/Local-P2P-Video-Calling/releases/download/v1.1.1/LocalCall-v1.1.1-two-phone-demo.mp4), 3 min 45 s, no sound. It shows one complete run on two phones with both screens side by side: host, join, chat, call, reactions, chat during the call, mute, camera off and on, camera flip, a network loss and the recovery, a call answered from the notification, and the end.
 
 ## Screenshots
 
