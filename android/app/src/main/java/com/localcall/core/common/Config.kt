@@ -58,6 +58,15 @@ object Config {
     const val NSD_RESOLVE_ATTEMPTS = 3
     const val NSD_RESOLVE_RETRY_DELAY_MS = 500L
 
+    /** UDP port on which a Host answers the direct search. */
+    const val LAN_SEARCH_PORT = 8766
+
+    /** Wait between two rounds of questions of the direct search. */
+    const val LAN_SEARCH_INTERVAL_MS = 1_500L
+
+    /** A Host that has not answered for this long is taken off the list. */
+    const val LAN_SEARCH_FORGET_AFTER_MS = 6_000L
+
     /** The longest chat message, in characters. A longer one is refused on both phones. */
     const val CHAT_MAX_LENGTH = 1_000
 

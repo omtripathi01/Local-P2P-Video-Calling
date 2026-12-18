@@ -42,8 +42,15 @@ class DiscoveryManager(
     private val nsdManager = context.applicationContext.getSystemService(Context.NSD_SERVICE) as NsdManager
     private val multicast = MulticastGate(context, logger)
     private val store = SnapshotStore(DiscoverySnapshot.INITIAL)
+    private val beacon = LanBeacon(logger)
     private var browser: HostBrowser? = null
+    private var probe: LanProbe? = null
+
+    /** What each of the two searches has found. The list on screen is both together. */
+    private var foundByNsd: List<DiscoveredHost> = emptyList()
+    private var foundDirectly: List<DiscoveredHost> = emptyList()
     private var released = false
+    private var answeredRoom: String? = null
 
     private val advertiserEvents = object : ServiceAdvertiserEvents {
         override fun onAdvertised(serviceName: String) {
@@ -58,7 +65,8 @@ class DiscoveryManager(
 
     private val browserEvents = object : HostBrowserEvents {
         override fun onHostsChanged(hosts: List<DiscoveredHost>) {
-            update { it.copy(hosts = hosts) }
+            foundByNsd = hosts
+            publishHosts()
         }
 
         override fun onBrowseFailed(errorCode: Int) {
@@ -66,7 +74,13 @@ class DiscoveryManager(
             browser?.release()
             browser = null
             multicast.done(MulticastGate.SEARCH)
-            update { it.copy(searching = false, hosts = emptyList(), error = ErrorCode.UNKNOWN) }
+            foundByNsd = emptyList()
+            // The direct search may still run. Only when it does not is the failure shown.
+            if (probe == null) {
+                update { it.copy(searching = false, hosts = emptyList(), error = ErrorCode.UNKNOWN) }
+            } else {
+                publishHosts()
+            }
         }
     }
 
@@ -101,6 +115,10 @@ class DiscoveryManager(
         browser = next
         multicast.need(MulticastGate.SEARCH)
         update { it.copy(searching = true, hosts = emptyList(), error = null) }
+        probe = LanProbe(callThread, logger) { found ->
+            foundDirectly = found
+            publishHosts()
+        }.also { it.start() }
         next.start()
     }
 
@@ -109,6 +127,7 @@ class DiscoveryManager(
         callThread.checkOnThread()
         browser?.release()
         browser = null
+        stopProbe()
         multicast.done(MulticastGate.SEARCH)
         update { it.copy(searching = false, hosts = emptyList(), error = null) }
     }
@@ -119,6 +138,8 @@ class DiscoveryManager(
         browser?.release()
         browser = null
         advertiser.release()
+        beacon.stop()
+        stopProbe()
         multicast.close()
     }
 
@@ -130,10 +151,29 @@ class DiscoveryManager(
         if (hosting && roomId != null && port != null) {
             multicast.need(MulticastGate.ADVERTISE)
             advertiser.advertise(roomId, port)
+            if (answeredRoom != roomId) {
+                answeredRoom = roomId
+                beacon.start(roomId, port)
+            }
         } else {
             advertiser.stop()
+            answeredRoom = null
+            beacon.stop()
             multicast.done(MulticastGate.ADVERTISE)
         }
+    }
+
+    private fun stopProbe() {
+        probe?.release()
+        probe = null
+        foundByNsd = emptyList()
+        foundDirectly = emptyList()
+    }
+
+    /** One entry per room. NSD comes first: its entry carries the name the Host chose. */
+    private fun publishHosts() {
+        val hosts = (foundByNsd + foundDirectly).distinctBy { it.roomId }.sortedBy { it.name }
+        update { it.copy(hosts = hosts) }
     }
 
     /** Publishes only a real change, so listeners are not woken for nothing. */

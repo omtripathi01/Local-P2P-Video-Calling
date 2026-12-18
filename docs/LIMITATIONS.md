@@ -37,6 +37,8 @@ The Client finds Hosts with Android NSD (mDNS). This has limits:
 - A Host that disappears without stopping (battery empty, out of range) stays in the list until Android reports the service as lost.
 - If the search cannot start, the Join screen says so and the list stays empty.
 
+**Second search.** From version 1.1.2 the app also searches directly: the Client sends a small UDP question to every address that shares the first three numbers with its own address, and to the broadcast address, and a Host answers on port 8766 with its room code and port. This needs no multicast. It does not reach a Host in another block of addresses (a network larger than 256 addresses), and it does not work on a network that forbids traffic between its clients; on such a network a call is not possible either.
+
 **Fallback.** Manual entry of the address, port and room code that the Host screen shows. It does not depend on discovery.
 
 ### 3. One Client per room

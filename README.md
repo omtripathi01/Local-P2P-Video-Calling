@@ -8,10 +8,10 @@ LocalCall is an Android app for one-to-one video calls between two phones on the
 - The two phones can also **chat** while they are in the room, and send **emoji reactions** during a call. Both use the same local link.
 - There is **no cloud backend, no external signaling server, no STUN server and no TURN server**. Nothing but the two phones is needed.
 
-**Downloads** (release [1.1.1](https://github.com/omtripathi01/Local-P2P-Video-Calling/releases/tag/v1.1.1)):
+**Downloads** (release [1.1.2](https://github.com/omtripathi01/Local-P2P-Video-Calling/releases/tag/v1.1.2)):
 
-- APK: [`LocalCall-v1.1.1.apk`](https://github.com/omtripathi01/Local-P2P-Video-Calling/releases/download/v1.1.1/LocalCall-v1.1.1.apk)
-- Screen recording: [`LocalCall-v1.1.1-two-phone-demo.mp4`](https://github.com/omtripathi01/Local-P2P-Video-Calling/releases/download/v1.1.1/LocalCall-v1.1.1-two-phone-demo.mp4), 3 min 45 s, no sound. It shows one complete run on two phones with both screens side by side: host, join, chat, call, reactions, chat during the call, mute, camera off and on, camera flip, a network loss and the recovery, a call answered from the notification, and the end.
+- APK: [`LocalCall-v1.1.2.apk`](https://github.com/omtripathi01/Local-P2P-Video-Calling/releases/download/v1.1.2/LocalCall-v1.1.2.apk)
+- Screen recording: [`LocalCall-v1.1.1-two-phone-demo.mp4`](https://github.com/omtripathi01/Local-P2P-Video-Calling/releases/download/v1.1.2/LocalCall-v1.1.1-two-phone-demo.mp4), 3 min 45 s, no sound. It shows one complete run on two phones with both screens side by side: host, join, chat, call, reactions, chat during the call, mute, camera off and on, camera flip, a network loss and the recovery, a call answered from the notification, and the end.
 
 ## Screenshots
 
@@ -58,7 +58,7 @@ Each line is a decision with its reason. The alternatives that were weighed are 
 | One "call thread" for all native state | Signaling, timers and WebRTC callbacks arrive on different threads. Moving every change to one thread removes locks and races. |
 | WebSocket server inside the Host app (`Java-WebSocket`) | The assignment forbids an external server. A WebSocket gives ordered, reliable messages with little code. |
 | WebRTC from the `io.github.webrtc-sdk` package, with no ICE servers | It is a maintained build of the official WebRTC source. On one network the phones reach each other with their local addresses, so STUN and TURN are not needed. |
-| Android NSD for discovery, manual entry as the fallback | NSD is part of Android and needs no library. Some networks block it, so address, port and room code can always be typed. |
+| Two searches for the Host: Android NSD and a direct UDP search, with manual entry as the fallback | NSD is part of Android, but it depends on multicast packets, and on the test network it missed the Host in several runs. The direct search asks each address of the own network and worked in every run. Address, port and room code can still be typed. |
 | Explicit state machines for connection and call | Every state and every allowed change is written down in one table. An event that does not fit the state is refused and logged. |
 | Zustand for mirrored state, TanStack Query for commands | Zustand holds what Kotlin pushes. TanStack Query holds the pending and error state of a command that returns a promise. Neither holds business logic. |
 | Manual dependency injection (`AppContainer`), no Hilt or Dagger | About twenty objects are built once per process. A plain class shows the whole wiring on one page. |
@@ -291,6 +291,7 @@ flowchart LR
 
 - **React Native draws the screens. Kotlin owns the call.** Connection, signaling, call state, camera, audio and WebRTC live in a Kotlin core that exists once per app process. A screen change, a JavaScript reload or the background does not end a call.
 - **Commands go down, snapshots come up.** JavaScript sends a command through a Turbo Native Module. Kotlin answers with the full new state as an event. The screen only draws the latest state.
+- **A Host is found in two ways at once.** Android NSD, and a direct search that needs no multicast: the Client asks every address of its own network over UDP, and a Host answers with its room code and port. Either result fills the list, so typing the room code alone is enough to join.
 - **Signaling runs on the Host phone.** The Client connects to a WebSocket server inside the Host app and exchanges the call events, the SDP offer and answer, and the ICE candidates.
 - **Chat and reactions use the same link.** They are three more message types on the WebSocket. No second connection and no data channel is opened for them.
 - **One foreground service keeps the session alive.** It runs while a room is open or a call exists, shows the matching notification, and lets the phone ring for an incoming call.
