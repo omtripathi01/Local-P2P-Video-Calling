@@ -36,6 +36,7 @@ export function ClientConnectScreen(): ReactElement {
             <ConnectForm
               fields={state.form}
               canSubmit={state.canConnect}
+              hint={state.connectHint}
               isSubmitting={state.isConnecting}
               onChangeIp={actions.changeIp}
               onChangePort={actions.changePort}

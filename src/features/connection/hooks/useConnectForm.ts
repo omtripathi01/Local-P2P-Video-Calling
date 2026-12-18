@@ -5,6 +5,7 @@ import { useFormField } from '@/features/connection/hooks/useFormField';
 import type { FormField } from '@/features/connection/hooks/useFormField';
 import type { HostTarget } from '@/native';
 import { APP_CONFIG, STRINGS } from '@/shared/constants';
+import type { RoomId } from '@/shared/types';
 import { parseIpAddress, parsePort, parseRoomId } from '@/shared/utils';
 
 const DEFAULT_PORT_TEXT = String(APP_CONFIG.defaultSignalingPort);
@@ -19,6 +20,10 @@ export interface ConnectFormModel {
   readonly fields: ConnectFormFields;
   /** The three validated values, or null while any of them is not valid. */
   readonly target: HostTarget | null;
+  /** The validated room code alone, for a join that takes the address from the list of found Hosts. */
+  readonly roomId: RoomId | null;
+  /** True while nothing is typed in the address field. */
+  readonly isIpEmpty: boolean;
   readonly changeIp: (text: string) => void;
   readonly changePort: (text: string) => void;
   readonly changeRoomId: (text: string) => void;
@@ -61,6 +66,8 @@ export function useConnectForm(): ConnectFormModel {
   return {
     fields: { ip: toFieldView(ip), port: toFieldView(port), roomId: toFieldView(roomId) },
     target,
+    roomId: roomId.parsed,
+    isIpEmpty: ip.value.trim().length === 0,
     changeIp,
     changePort: port.change,
     changeRoomId: roomId.change,

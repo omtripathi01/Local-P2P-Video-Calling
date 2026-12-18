@@ -5,6 +5,8 @@ export const CLIENT_CONNECT_STRINGS = {
   title: 'Join a call',
   intro:
     'Choose the host phone from the list, or enter the details it shows. Both phones must be on the same Wi-Fi or hotspot.',
+  addressNeeded:
+    'No host with this room code was found yet. Enter the host address shown on the other phone too.',
   hostsHeading: 'Hosts on this network',
   searching: 'Searching for hosts…',
   searchingHint: 'Start hosting on the other phone. Its room appears here by itself.',
@@ -12,7 +14,7 @@ export const CLIENT_CONNECT_STRINGS = {
   join: 'Join',
   manualHeading: 'Or enter the details',
   ipLabel: 'Host address',
-  ipPlaceholder: '192.168.1.10',
+  ipPlaceholder: 'For example 192.168.1.10',
   portLabel: 'Port',
   roomIdLabel: 'Room code',
   connect: 'Connect',

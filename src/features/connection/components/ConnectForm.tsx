@@ -3,11 +3,13 @@ import type { ReactElement } from 'react';
 import { ConnectFields } from '@/features/connection/components/ConnectFields';
 import type { ConnectFormFields } from '@/features/connection/connection.types';
 import { STRINGS } from '@/shared/constants';
-import { Button, Stack } from '@/shared/ui';
+import { Button, Stack, Text } from '@/shared/ui';
 
 export interface ConnectFormProps {
   readonly fields: ConnectFormFields;
   readonly canSubmit: boolean;
+  /** Says what the form still needs. Shown above the button. */
+  readonly hint: string | null;
   readonly isSubmitting: boolean;
   readonly onChangeIp: (text: string) => void;
   readonly onChangePort: (text: string) => void;
@@ -24,6 +26,7 @@ export interface ConnectFormProps {
 export function ConnectForm({
   fields,
   canSubmit,
+  hint,
   isSubmitting,
   onChangeIp,
   onChangePort,
@@ -41,6 +44,11 @@ export function ConnectForm({
         onChangeRoomId={onChangeRoomId}
         onSubmit={submitWhenReady}
       />
+      {hint === null ? null : (
+        <Text variant="caption" color="textSecondary">
+          {hint}
+        </Text>
+      )}
       <Button
         label={STRINGS.clientConnect.connect}
         icon="plug"

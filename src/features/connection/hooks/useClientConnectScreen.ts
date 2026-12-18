@@ -5,6 +5,7 @@ import { useStartCall } from '@/features/call';
 import type { ConnectFormFields } from '@/features/connection/connection.types';
 import { useConnectForm } from '@/features/connection/hooks/useConnectForm';
 import { useHostDiscovery } from '@/features/connection/hooks/useHostDiscovery';
+import { useJoinTarget } from '@/features/connection/hooks/useJoinTarget';
 import { useRoomChat } from '@/features/connection/hooks/useRoomChat';
 import {
   selectClientConnectView,
@@ -24,8 +25,10 @@ export interface ClientConnectScreenState {
   /** The Hosts found on this network. */
   readonly hostList: HostListView;
   readonly form: ConnectFormFields;
-  /** True when address, port and room code are all valid. */
+  /** True when the form says where to connect: all three values, or the room code of a found Host. */
   readonly canConnect: boolean;
+  /** What the form still needs, or null. */
+  readonly connectHint: string | null;
   /** True while Kotlin has not yet answered the command. */
   readonly isConnecting: boolean;
   readonly isDisconnecting: boolean;
@@ -80,7 +83,7 @@ export function useClientConnectScreen(): ClientConnectScreenModel {
   const { run: runDisconnect, isPending: isDisconnecting } = useNativeCommand(disconnectFromHost);
   const call = useStartCall();
   const chat = useRoomChat();
-  const { target } = form;
+  const { target, hint: connectHint } = useJoinTarget(form, hostList);
 
   const connect = useCallback(() => {
     if (target !== null) {
@@ -105,6 +108,7 @@ export function useClientConnectScreen(): ClientConnectScreenModel {
       hostList,
       form: form.fields,
       canConnect: target !== null,
+      connectHint,
       isConnecting,
       isDisconnecting,
       isStartingCall: call.isPending,
