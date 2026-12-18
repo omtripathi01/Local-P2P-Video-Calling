@@ -40,6 +40,7 @@ class DiscoveryManager(
 
     private val logger = loggerFactory.create(LogArea.DISCOVERY)
     private val nsdManager = context.applicationContext.getSystemService(Context.NSD_SERVICE) as NsdManager
+    private val multicast = MulticastGate(context, logger)
     private val store = SnapshotStore(DiscoverySnapshot.INITIAL)
     private var browser: HostBrowser? = null
     private var released = false
@@ -64,6 +65,7 @@ class DiscoveryManager(
             logger.warn("The search failed (NSD error $errorCode)")
             browser?.release()
             browser = null
+            multicast.done(MulticastGate.SEARCH)
             update { it.copy(searching = false, hosts = emptyList(), error = ErrorCode.UNKNOWN) }
         }
     }
@@ -97,6 +99,7 @@ class DiscoveryManager(
         }
         val next = HostBrowser(nsdManager, callThread, logger, browserEvents) { advertiser.advertisedName }
         browser = next
+        multicast.need(MulticastGate.SEARCH)
         update { it.copy(searching = true, hosts = emptyList(), error = null) }
         next.start()
     }
@@ -106,6 +109,7 @@ class DiscoveryManager(
         callThread.checkOnThread()
         browser?.release()
         browser = null
+        multicast.done(MulticastGate.SEARCH)
         update { it.copy(searching = false, hosts = emptyList(), error = null) }
     }
 
@@ -115,6 +119,7 @@ class DiscoveryManager(
         browser?.release()
         browser = null
         advertiser.release()
+        multicast.close()
     }
 
     /** The room is advertised exactly while this phone hosts it. */
@@ -123,9 +128,11 @@ class DiscoveryManager(
         val port = connection.port
         val hosting = connection.role == ConnectionRole.HOST && connection.status in ADVERTISED_STATUSES
         if (hosting && roomId != null && port != null) {
+            multicast.need(MulticastGate.ADVERTISE)
             advertiser.advertise(roomId, port)
         } else {
             advertiser.stop()
+            multicast.done(MulticastGate.ADVERTISE)
         }
     }
 
